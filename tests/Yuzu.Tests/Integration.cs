@@ -117,6 +117,35 @@ internal static class Integration
             catch(InvalidDataException) { return; }
             throw new InvalidOperationException("bad model accepted");
         }
+        var noDigits=Build(root=>{
+            foreach(var item in root["nodes"]!.AsArray())
+            {
+                string name=item!["name"]!.ToString();
+                if(new[]{"Thumb","Index","Middle","Ring","Little"}.Any(d=>name.Contains(d,StringComparison.Ordinal)))
+                    item["name"]="ordinaryNode";
+            }
+        });
+        var lifted=DemoMotion.Hand(.84f,.41f,.87f);
+        noDigits.Apply(lifted with { Right=lifted.Right with { Hand=HandMotion.Decode(HandTests.Build(true),true) } });
+        var open=noDigits.Transform(noDigits.Bones["leftHand"]);
+        noDigits.Apply(lifted with { Right=lifted.Right with { Hand=HandMotion.Decode(HandTests.Build(true,170),true) } });
+        var reverse=noDigits.Transform(noDigits.Bones["leftHand"]);
+        if(noDigits.TrackedDigits!=0 || Vector3.Distance(open.Translation,reverse.Translation)>.0001f ||
+            Vector3.Dot(Vector3.TransformNormal(Vector3.UnitX,open),Vector3.TransformNormal(Vector3.UnitX,reverse))>-.7f)
+            throw new InvalidOperationException("legacy wrist rotation and pivot");
+        var partial=Build(root=>{
+            foreach(var item in root["nodes"]!.AsArray())
+                item!["name"]=item["name"]!.ToString() switch {
+                    "LeftThumbProximal"=>"ordinaryA","RightIndexDistal"=>"ordinaryB",
+                    "LeftIndexProximal"=>"mixamorig:LeftHandIndex1","LeftIndexIntermediate"=>"Index.02.L",
+                    "RightLittleDistal"=>"J_Bip_R_Pinky3",var name=>name
+                };
+        });
+        if(partial.TrackedDigits!=9 || !partial.Bones.ContainsKey("rightLittleDistal"))
+            throw new InvalidOperationException("digit alias / partial chain");
+        partial.Apply(lifted with { Right=lifted.Right with { Hand=HandMotion.Decode(HandTests.Build(true,80,1),true) } });
+        if(partial.Parts.Any(part=>partial.Vertices(part).Any(v=>!float.IsFinite(v.X+v.Y+v.Z))))
+            throw new InvalidOperationException("partial finger chain");
         var custom=Build(root=>{
             int mesh=root["nodes"]![13]!["mesh"]!.GetValue<int>();
             root["meshes"]![mesh]!.AsObject().Remove("extras");

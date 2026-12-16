@@ -103,6 +103,8 @@ public sealed partial class Avatar
         Height=(top-low)*1.055f;
         Centre=new(shoulders.X,low+Height*.5f,shoulders.Z);
         marks=Measure(shoulders);
+        leftFingers=BindDigits("left",1,marks.Left);
+        rightFingers=BindDigits("right",-1,marks.Right);
         Apply(Rig.Neutral);
     }
 
@@ -145,6 +147,7 @@ public sealed partial class Avatar
                 Quaternion.CreateFromRotationMatrix(palm),rotationWeight);
             delta[bones[hand]]=Matrix4x4.CreateTranslation(-c)*Matrix4x4.CreateFromQuaternion(rot)*Matrix4x4.CreateTranslation(wrist);
         }
+        PoseDigits(side=="left"?leftFingers:rightFingers,arm.Hand,low);
     }
 
     public void Apply(Rig rig)

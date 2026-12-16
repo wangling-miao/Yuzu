@@ -28,9 +28,9 @@ class Model:
         self.robot = robot
         self.data = bytearray()
         self.doc = {
-            "asset": {"version":"2.0", "generator":"Yuzu original example builder 1.1.1",
+            "asset": {"version":"2.0", "generator":"Yuzu original example builder 1.2.0",
                       "copyright":"Yuzu project • OpenAI Codex • CC0-1.0",
-                      "extras":{"title":"Orbit" if robot else "Mint","version":"1.1.1",
+                      "extras":{"title":"Orbit" if robot else "Mint","version":"1.2.0",
                                 "license":"https://creativecommons.org/publicdomain/zero/1.0/",
                                 "source":"https://github.com/wangling-miao/Yuzu/blob/main/tools/make_examples.py"}},
             "scene":0, "scenes":[{"nodes":[0]}], "nodes":[], "meshes":[],
@@ -46,7 +46,43 @@ class Model:
             self.node(side+"UpperArm",side+"Shoulder",(.76*s,-1.07,.08))
             self.node(side+"LowerArm",side+"UpperArm",(.83*s,-1.80,.12))
             self.node(side+"Hand",side+"LowerArm",(.86*s,-2.48,.2))
+        if robot:
+            self.fingers()
         self.bind_count = len(self.ids)
+
+    def fingers(self):
+        # Three individually weighted phalanges per digit. Axes are recovered
+        # from the rest joints by the same importer used for external models.
+        for sign,side in [(-1,"Right"),(1,"Left")]:
+            for i,digit in enumerate(("Thumb","Index","Middle","Ring","Little")):
+                if i==0:
+                    point=(sign*.746,-2.608,.221)
+                    angle=-sign*.73
+                    lengths=(.106,.084,.070)
+                    segments=("Metacarpal","Proximal","Distal")
+                    radius=.053
+                else:
+                    t=i-2.5
+                    point=(sign*(.86+.081*t),-2.796+abs(t)*.015,.22)
+                    angle=sign*t*.089
+                    length=(.282,.304,.278,.22)[i-1]
+                    lengths=(length*.435,length*.317,length*.248)
+                    segments=("Proximal","Intermediate","Distal")
+                    radius=.041-.003*(i==4)
+                parent=side+"Hand"
+                for j,(suffix,length) in enumerate(zip(segments,lengths)):
+                    bone=side+digit+suffix
+                    self.node(bone,parent,point)
+                    u=(sin(angle),-cos(angle),0)
+                    middle=tuple(p+d*length*.50 for p,d in zip(point,u))
+                    r=radius*(1-j*.067)
+                    color="FFF3D9" if self.robot else "FFE0CD"
+                    if self.robot:
+                        self.oval(bone,"315471",point,(r*.84,r*.84,r*.84),quality=5)
+                    self.oval(bone,color,middle,(r,.50*length+r*(.52 if self.robot else .78),r),
+                              angle,quality=6)
+                    point=tuple(p+d*length for p,d in zip(point,u))
+                    parent=bone
 
     def node(self,name,parent,origin):
         i = self.ids[name] = len(self.doc["nodes"])
@@ -230,11 +266,6 @@ def draw(robot,path):
         oval(lower,cream,(.862*s,-2.317,.199),(.236,.079,.27))
         oval(lower,dark,(.863*s,-2.412,.203),(.209,.104,.214))
         oval(palm,cream if robot else peach,(s*.86,-2.657,.217),(.178,.228,.114))
-        for i in range(4):
-            t=i-1.5
-            oval(palm,cream if robot else peach,(s*(.86+t*.081),-2.91+abs(t)*.046,.22),
-                 (.046,.179-abs(t)*.029,.048),s*t*.193)
-        oval(palm,cream if robot else peach,(s*.689,-2.694,.251),(.074,.144,.064),-s*.774)
         if robot:
             oval(h,cream,(1.067*s,.024,.057),(.173,.387,.285))
             oval(h,"D35337",(1.176*s,.021,.13),(.115,.266,.188))
@@ -329,6 +360,8 @@ def draw(robot,path):
     oval("Lingual","FC8190",(0,-.541,z-.054),(.037,.012,.006),quality=10)
     oval("Lingual","C14363",(0,-.537,z-.048),(.002,.006,.001))
     oval("Lingual","FFD3BB",(-.019,-.547,z-.049),(.006,.0016,.001))
+    if not robot:
+        m.fingers()
     # Scarf and enamel hex badge.
     oval("Root","E24832",(.308,-1.406,.485),(.133,.333,.075),.332)
     oval("Root",amber,(0,-1.178,.609),(.132,.132,.045),quality=5)

@@ -170,8 +170,28 @@ public sealed class Glb
     }
     static readonly (string,string[])[] Roles=[
         ("Shoulder",["shoulder","clavicle"]),("UpperArm",["upperarm","arm"]),
-        ("LowerArm",["lowerarm","forearm","elbow"]),("Hand",["hand","wrist"])
+        ("LowerArm",["lowerarm","forearm","elbow"]),("Hand",["hand","wrist"]),
+        ..FingerRoles()
     ];
+    static IEnumerable<(string,string[])> FingerRoles()
+    {
+        foreach(string digit in Avatar.Digits)
+        {
+            string[] joints=Avatar.FingerJoints(digit);
+            for(int i=0;i<3;i++)
+            {
+                var aliases=new List<string>();
+                string[] roots=digit=="Little"?["little","pinky"]: [digit.ToLowerInvariant()];
+                foreach(string prefix in roots)
+                {
+                    string segment=prefix+joints[i].ToLowerInvariant();
+                    aliases.AddRange([segment,"hand"+segment,prefix+(i+1),prefix+"0"+(i+1),"hand"+prefix+(i+1)]);
+                }
+                yield return (digit+joints[i],aliases.ToArray());
+            }
+        }
+    }
+
     static Expression? Channel(string name) => Key(name) switch
     {
         "eyeblinkleft" or "blinkleft" or "blinkl" or "eyeblinkl" or "eyeclosel" or "leftblink"=>Expression.LeftBlink,

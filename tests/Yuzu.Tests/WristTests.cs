@@ -26,14 +26,17 @@ internal static class WristTests
 
     static IEnumerable<Vector3> HandPoints(Avatar a,string hand)
     {
-        var node=a.Bones[hand];
+        var side=hand=="leftHand"?"left":"right";
+        var nodes=a.Bones.Where(kv=>kv.Key==hand || kv.Key.StartsWith(side,StringComparison.Ordinal) &&
+            new[]{"Thumb","Index","Middle","Ring","Little"}.Any(d=>kv.Key.Contains(d,StringComparison.Ordinal)))
+            .Select(kv=>kv.Value).ToHashSet();
         foreach(var part in a.Parts)
         {
-            if(part.Skin==null && part.Node!=node) continue;
+            if(part.Skin==null && !nodes.Contains(part.Node)) continue;
             var v=a.Vertices(part);
             for(int i=0;i<v.Length;i++)
             {
-                if(part.Skin is {} s && s.Joints[s.Indices[i*4]]!=node) continue;
+                if(part.Skin is {} s && !nodes.Contains(s.Joints[s.Indices[i*4]])) continue;
                 yield return v[i];
             }
         }

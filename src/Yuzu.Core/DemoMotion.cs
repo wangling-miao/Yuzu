@@ -1,10 +1,12 @@
+using System.Numerics;
+
 namespace Yuzu.Core;
 
 // A single opt-in preview, separate from capture and inference. It can drive
 // any compatible rig so artists can inspect their import with the lens off.
 public static class DemoMotion
 {
-    public const float Duration=13;
+    public const float Duration=19;
     // Continuous wrist examples for the camera-free preview, also used for
     // cross-renderer tests of the same hand at two different depths.
     public static Rig Hand(float x,float y,float forward,float cup=0,float weight=1)
@@ -22,13 +24,26 @@ public static class DemoMotion
             return x*x*(3-2*x);
         }
         float Pulse(float start,float stop,float ease) => Curve(start,start+ease)*(1-Curve(stop-ease,stop));
+        if(seconds>=13)
+        {
+            float amount=Pulse(13,Duration,.58f);
+            float turn=Curve(13.68f,14.96f)*(1-Curve(15,16.05f));
+            float close=Pulse(16.04f,17.33f,.42f);
+            float point=Pulse(17.18f,18.68f,.31f);
+            var aim=Hand(.72f,.37f,.75f,0,amount);
+            DigitPose Bend(float f,float spread)=>new(70*f,91*f,57*f,(1-f)*spread);
+            var hand=new HandPose(Quaternion.CreateFromAxisAngle(Vector3.UnitY,turn*MathF.PI),amount,
+                new(18+19*close,12+28*close,23*close,41-15*close,80),Bend(close,7),Bend(close+point,0),
+                Bend(close+point,-7),Bend(close+point,-15),0);
+            return aim with { Right=aim.Right with {Hand=hand} };
+        }
         if(seconds>=8)
         {
             float sweep=Curve(8.6f,9.8f);
             float cup=Curve(10.25f,11.3f);
             var x=1.04f-.97f*sweep;
             var y=.24f+.24f*sweep-.86f*cup;
-            return Hand(x,y,.24f+.73f*sweep-.48f*cup,cup,Pulse(8,Duration,.65f));
+            return Hand(x,y,.24f+.73f*sweep-.48f*cup,cup,Pulse(8,13,.65f));
         }
         float wave=Pulse(.18f,3.56f,.74f);
         float gaze=Pulse(.03f,4.2f,.86f);

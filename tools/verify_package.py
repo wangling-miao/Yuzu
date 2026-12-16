@@ -36,12 +36,19 @@ def sample(name, raw):
     size = struct.unpack_from("<I", raw, 12)[0]
     doc = json.loads(raw[20:20+size])
     meta = doc["asset"]["extras"]
-    check(meta["title"] == Path(name).stem and meta["version"] == "1.1.1", name)
+    check(meta["title"] == Path(name).stem and meta["version"] == "1.2.0", name)
     check(meta["license"] == "https://creativecommons.org/publicdomain/zero/1.0/" and
           meta["source"].endswith("/tools/make_examples.py"), "missing provenance")
     channels = {k for m in doc["meshes"] for k in m.get("extras", {}).get("targetNames", [])}
     check({"mouthFunnel", "mouthPucker", "mouthClose"} <= channels, "missing lips")
+    check({"tongueOut", "tongueLeft", "tongueRight", "tongueUp", "tongueDown"} <= channels,
+          "missing tongue targets")
+    fingers = {i for i, node in enumerate(doc["nodes"]) if
+               re.search(r"(Thumb|Index|Middle|Ring|Little)(Metacarpal|Proximal|Intermediate|Distal)(\.[LR])?$",
+                         node.get("name", ""))}
+    check(len(fingers) == 30, "missing articulated fingers")
     if name.endswith("/Orbit.glb"):
+        check(fingers <= set(doc["skins"][0]["joints"]), "finger joints absent from skin")
         check(doc["skins"] and {"aa", "happy", "blink.L", "blink.R", "mouthStretch.L", "mouthStretch.R"} <= channels, name)
         check(len(doc["images"]) == 1 and "bufferView" in doc["images"][0] and
               doc["images"][0]["mimeType"] == "image/png", "unexpected texture")
@@ -49,7 +56,7 @@ def sample(name, raw):
         check(not doc.get("images") and {"jawOpen", "mouthSmile", "eyeBlinkLeft", "eyeBlinkRight",
               "mouthStretchLeft", "mouthStretchRight"} <= channels, name)
     check(not any("uri" in v for k in ("buffers", "images") for v in doc.get(k, [])), name)
-    print(f"PASS {name} {len(raw)} bytes, {len(channels)} morph names, version 1.1.1, CC0")
+    print(f"PASS {name} {len(raw)} bytes, {len(channels)} morph names, version 1.2.0, CC0")
 
 
 def verify(path, expected=None):

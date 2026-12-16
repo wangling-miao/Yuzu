@@ -1,4 +1,4 @@
-# 角色接入规范 v1
+# 角色接入规范 v1.2
 
 **推荐直接交付一个自包含的 glTF 2.0 二进制文件（.glb）。** 支持具有下列能力的 VRM 1.0 子集（.vrm）。不读取 .blend、FBX、Live2D 工程或外部资源。只在本地手动打开用户有权使用的模型。
 
@@ -10,7 +10,7 @@
 
 ## 命名
 
-英文大小写不敏感，忽略空格、点、下划线与短横线。下表左侧示例对右侧同样适用，将 Left 或 L 换成 Right 或 R。无需专用配置。VRM 1.0 优先读取 VRMC_vrm.humanoid.humanBones 和 expressions.preset 的 morphTargetBinds。
+英文大小写不敏感，忽略空格、点、下划线与短横线。下表左侧示例对右侧同样适用，将 Left 或 L 换成 Right 或 R。无需专用配置。VRM 1.0 优先读取 VRMC_vrm.humanoid.humanBones 和 expressions.preset、expressions.custom 的 morphTargetBinds。
 
 | 含义 | 推荐名 | 兼容别名 | 缺失处理 |
 |---|---|---|---|
@@ -29,15 +29,40 @@
 | 右侧嘴角横拉 | mouthStretchRight | mouthStretch.R、mouthStretch_R | 同上 |
 | 闭唇 | mouthClose | lipClose | 可省略 |
 | 微笑 | happy | smile、joy、mouthSmile、mouthSmileLeft / Right | 可省略，忽略笑容信号 |
+| 伸舌 | tongueOut | tongueExtend | 可省略，没有该键时不驱动方向 |
+| 左、右 | tongueLeft、tongueRight | tongue.L、tongue.R | 缺哪一侧就忽略哪一侧 |
+| 上、下 | tongueUp、tongueDown | 同名 | 缺少时保留其余轴 |
 
 眼嘴使用 0 到 1 的 POSITION morph targets。GLB 请在 mesh.extras.targetNames 中保留与 targets 下标对应的名称，支持 sparse。骨骼和形态键必须确实作用于可见网格。单独的眼睑骨骼不能替代眨眼形态键。缺少必需项时会提示并保留当前角色。
 
+## 手和手指
+
+手指为可选项，腕关节保留原名。每根手指从掌根到指尖按下表建立父子链，挂在同侧 Hand 下。VRM 1.0 使用相同语义的 humanBones，例如 leftIndexProximal。其他格式里常见的 HandIndex1、Index1、index.01.L 可配合左右前后缀使用，Pinky 也可表示 Little。优先使用下表的完整名字。
+
+| 角色自身左手 | 第一节 | 第二节 | 第三节 |
+|---|---|---|---|
+| 拇指 | LeftThumbMetacarpal | LeftThumbProximal | LeftThumbDistal |
+| 食指 | LeftIndexProximal | LeftIndexIntermediate | LeftIndexDistal |
+| 中指 | LeftMiddleProximal | LeftMiddleIntermediate | LeftMiddleDistal |
+| 无名指 | LeftRingProximal | LeftRingIntermediate | LeftRingDistal |
+| 小指 | LeftLittleProximal | LeftLittleIntermediate | LeftLittleDistal |
+
+- 右侧将 Left 换成 Right。关节原点放在实际弯曲处，休止时自然伸展、稍微分开。指骨可以有局部预旋转，食指根、小指根与腕关节不要共线。每个指节要有对应的蒙皮权重或子网格。示例 Mint 使用分段刚体，Orbit 使用蒙皮。
+- 每指至少需要前两节才能单独弯曲，第三节省略时末端跟随第二节。缺失、断开或重合的链按普通父子节点显示。整个模型缺指骨时，手腕仍会跟随和转动，指形沿用角色原姿势。若缺少定位掌面的指根，正反面朝向根据网格估计。
+- 掌向由腕、中指根和食指至小指的横轴共同确定。用户自己左手对应角色左手，开启动作镜像时只反射一次，预览镜像不参与计算。单眼相机估计深度，交叉、遮挡、手背侧转和指尖相贴时可能丢点或估错距离。
+
 ## 手腕和脸部接触
 
-- 保持上臂、前臂和腕节点处于实际关节中心。让手掌顶点主要跟随 Hand 或其后代，手指可以有独立骨骼。当前按掌面整体旋转，保留手指的静态姿势。手腕节点若没有对应网格，手臂会动，但手掌无法独立转向。
+- 保持上臂、前臂和腕节点处于实际关节中心。让手掌顶点主要跟随 Hand 或其后代，手指按上表独立绑定。手腕节点若没有对应网格，手臂会动，但手掌无法独立转向。
 - 角色加载时根据静息网格和形态键估计眼、嘴、下巴和面部前沿。腕到指尖的朝向、掌面宽度与厚度来自手节点及后代控制的顶点。用几何和骨架比例回退，不依赖特定节点编号、材质名或角色名。不要把大件手持道具焊入用于估计掌面的手部网格。
 - 腕点目标在角色空间中受两段实际骨长和肩肘活动范围约束。上臂和前臂过短、头部很大时，角色的手可能只够到下半张脸。托下巴使用掌面与脸部边界的近似接触，不能保证每一组模型、视角、发型或衣物都零穿插。面部和手掌建议用 OPAQUE 或 MASK。
 - 在托盘中选“检查角色…”，对比“手掌移到脸前”和“手掌托住下巴”，再用“离线演示”看连续动作。检查手臂长度、腕部接缝、手掌正侧和前后遮挡。这些操作不打开摄像头。
+
+## 舌头形态键
+
+伸舌和方向使用相对 Basis 的加法位移。将舌头在 Basis 下收进口中，tongueOut 负责从静息到完全伸出的形变。方向键只增加相对已伸出位置的偏移，不重复整段伸舌位移。向左是角色自身左边（+X），向上是 +Y。四个方向的权重都不超过当前伸出量。同一轴只驱动一边，可以斜向移动。旧角色不需要补键。
+
+在离线演示中查看收回和左右摆动。建模时还应分别检查 tongueOut 0.3、0.7、1.0，再叠加 tongueLeft 或 tongueUp 0.5 和 jawOpen 0.4，避免露出舌根或穿过嘴唇。跟踪来源为独立的口部图像模型，舌头被遮住或偏头过大时会回到静息。
 
 ## 视觉口型接口
 

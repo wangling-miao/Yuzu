@@ -79,7 +79,58 @@ internal static class HandTests
         };
     }
 
-    public static void Run()
+    static void CheckRig(string path)
+    {
+        var a=Glb.Load(path);
+        Check(a.TrackedDigits==10,"ten digits bound "+a.Title);
+        bool skinned=a.Title=="Orbit";
+        int bone=a.Bones["leftIndexDistal"];
+        var distal=a.Parts.First(p=>p.Skin is {} s?s.Joints[s.Indices[0]]==bone:p.Node==bone);
+        Check((distal.Skin!=null)==skinned,"joint stream");
+        Vector3 Tip(int i)=>a.Fingertip(true,i)??throw new InvalidOperationException("tip");
+        Vector3 Joint(string name)=>a.JointPosition("left"+name);
+        void Place(HandInput points)
+        {
+            var hand=HandMotion.Decode(points,true);
+            var pose=DemoMotion.Hand(.84f,.47f,.85f);
+            a.Apply(pose with { Right=pose.Right with { Hand=hand } });
+        }
+        Place(Build(true));
+        var opposite=a.Fingertip(false,1);
+        var wrist=Joint("Hand");
+        var first=Tip(1);
+        var little=Tip(4);
+        var vertices=a.Vertices(distal);
+        float width=Vector3.Distance(Joint("IndexProximal"),Joint("LittleProximal"));
+        float length=Vector3.Distance(Joint("IndexProximal"),Joint("IndexIntermediate"));
+        float separation=Vector3.Distance(Tip(1),Tip(0));
+        Place(Build(true,curl:1,only:1));
+        float bend=Vector3.Distance(first,Tip(1));
+        float movement=vertices.Zip(a.Vertices(distal),Vector3.Distance).Max();
+        Check(bend>width*.7f && movement>.56f*width && Vector3.Distance(little,Tip(4))<1e-4f,
+            "actual isolated finger deformation "+a.Title);
+        Check(a.Fingertip(false,1)==opposite && Vector3.Distance(Joint("Hand"),wrist)<1e-5f,"wrist pivot moved");
+        Place(Build(true,pinch:1));
+        float pinched=Vector3.Distance(Tip(1),Tip(0));
+        Console.WriteLine($"{a.Title} {(skinned?"skin":"rigid")} 30 finger bones, bend={bend/width:F2} palm widths, "+
+            $"vertex delta={movement/width:F2}, tip gap open/pinch={separation/width:F2}/{pinched/width:F2}");
+        Check(pinched<separation*.56f && pinched<width*.55f,"pinch distance");
+        float minAgreement=1;
+        for(int j=0;j<=50;j++)
+        {
+            float angle=180f*j/50;
+            Place(Build(true,angle));
+            var y=Vector3.Normalize(Joint("MiddleProximal")-Joint("Hand"));
+            var z=Vector3.Normalize(Vector3.Cross(y,Joint("IndexProximal")-Joint("LittleProximal")));
+            minAgreement=Math.Min(minAgreement,Vector3.Dot(z,new(MathF.Sin(angle*Rad),0,MathF.Cos(angle*Rad))));
+            Check(Math.Abs(Vector3.Distance(Joint("IndexProximal"),Joint("IndexIntermediate"))-length)<1e-5f,
+                "rig finger length");
+        }
+        Check(minAgreement>.95f,"palm normals "+a.Title+" "+minAgreement);
+        Console.WriteLine($"PASS {a.Title} front, profile and back mesh normal agreement >= {minAgreement:F3}");
+    }
+
+    public static void Run(string folder)
     {
         foreach(bool left in new[]{false,true})
         {
@@ -168,6 +219,7 @@ internal static class HandTests
         }
         Check(rig.Right.Hand.Middle.Base>60 && rig.Right.Hand.Normal.X>.96f &&
             rig.Left.Hand.Weight==0 && rig.Right.Target.ElbowWeight>.7f,"body-linked wrist");
+        foreach(string name in new[]{"Mint.glb","Orbit.glb"}) CheckRig(Path.Combine(folder,name));
         Console.WriteLine($"PASS synthetic 21 points, fist, pinch, five digits, bilateral crossing, edge to dorsal, max step {maxStep:F1} deg/33ms, loss");
     }
 }

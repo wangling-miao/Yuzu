@@ -372,7 +372,7 @@ if(args is ["--detail-rig",var detailFolder])
     string scratch=Directory.CreateTempSubdirectory("yuzu-rig-").FullName;
     try
     {
-        HandTests.Run();
+        HandTests.Run(detailFolder);
         TongueTests.Run(detailFolder);
         Integration.Variants(detailFolder,scratch);
     }
@@ -421,7 +421,7 @@ string tmp=Directory.CreateTempSubdirectory("yuzu-test-").FullName;
 try
 {
     CheckMotion();
-    HandTests.Run();
+    HandTests.Run(args[1]);
     TongueTests.Run(args[1]);
     HeadTests.Controlled();
     WristTests.Controlled(args[1]);
