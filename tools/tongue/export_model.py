@@ -8,8 +8,23 @@ import torch
 from train import Net
 
 
-def export(source, target):
-    weights=torch.load(source,map_location="cpu",weights_only=True)
+def interpolate(base, tuned, amount):
+    if base.keys() != tuned.keys():
+        raise ValueError("Mismatched checkpoints")
+    return {k: (base[k].lerp(v,amount) if v.is_floating_point() else v)
+            for k,v in tuned.items()}
+
+
+def export(source, target, paired=None, broad=None):
+    def read(path):
+        return torch.load(path,map_location="cpu",weights_only=True)
+    weights=read(source)
+    # The three variants share the same initialization and tensor layout.
+    # Interpolate once at export. Inference uses a single small network.
+    if paired is not None:
+        weights=interpolate(weights,read(paired),.33)
+    if broad is not None:
+        weights=interpolate(weights,read(broad),.25)
     if "stem.0.0.weight" in weights:
         from spatial import SpatialNet
         model=SpatialNet()
@@ -33,5 +48,7 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("checkpoint",type=Path)
     parser.add_argument("target",type=Path)
+    parser.add_argument("--paired",type=Path)
+    parser.add_argument("--broad",type=Path)
     p=parser.parse_args()
-    export(p.checkpoint,p.target)
+    export(p.checkpoint,p.target,p.paired,p.broad)

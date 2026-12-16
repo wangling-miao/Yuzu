@@ -58,6 +58,8 @@ class Data:
         self.flow = False
         self.spatial = False
         self.profile = False
+        self.paired = False
+        self.broad = False
 
     def prepare_flow(self):
         from flow import tracked_anchors
@@ -168,6 +170,9 @@ class Data:
         marks = np.empty((len(choices),5),np.float32)
         for n,idx in enumerate(choices):
             pixels[n],state[n],actions[n],weights[n],marks[n] = self.get(idx,rng)
+        if self.paired:
+            from paired import insert
+            insert(self,(pixels,state,actions,weights,marks),rng)
         x = norm(pixels)
         count = len(x)
         def uniform(low,high,channels=1):
@@ -213,7 +218,13 @@ def main():
     parser.add_argument("--flow",action="store_true",help="Use propagated training geometry, occlusions and averaged weights")
     parser.add_argument("--spatial",action="store_true",help="Enable auxiliary spatial supervision")
     parser.add_argument("--profile",action="store_true",help="Additional procedural mouth surfaces and teeth")
+    parser.add_argument("--paired",action="store_true",help="Projected length pairs and a harder visibility objective")
+    parser.add_argument("--broad",action="store_true",help="Include varying blade widths and matched closed-lip negatives")
     args=parser.parse_args()
+    if args.broad and not args.paired:
+        parser.error("--broad requires --paired")
+    if args.paired and (not args.spatial or args.batch<10):
+        parser.error("--paired requires --spatial and batch >= 10")
     assert not args.out.resolve().is_relative_to(Path(__file__).resolve().parents[2])
     args.out.mkdir(exist_ok=True,parents=True)
     torch.set_num_threads(args.threads)
@@ -225,6 +236,11 @@ def main():
         data.prepare_flow()
     data.spatial=args.spatial
     data.profile=args.profile
+    data.paired=args.paired
+    data.broad=args.broad
+    if data.broad:
+        from broad import register
+        data.lines=register(data)
     if args.spatial:
         from spatial import SpatialNet, heat_loss
         model=SpatialNet()
@@ -241,8 +257,10 @@ def main():
     shadow=copy.deepcopy(model).eval().requires_grad_(False) if args.flow or args.spatial else None
     opt=torch.optim.AdamW(model.parameters(),lr=.002,weight_decay=.012)
     batches=math.ceil(len(data.train)/args.batch)
-    schedule=torch.optim.lr_scheduler.OneCycleLR(opt,max_lr=.00115 if args.profile else .002 if args.initial else .0035,
-                                                total_steps=args.epochs*batches,pct_start=.13)
+    rate=.00115 if args.profile else .002 if args.initial else .0035
+    if args.paired and args.initial:
+        rate=.00072 if args.broad else .00094
+    schedule=torch.optim.lr_scheduler.OneCycleLR(opt,max_lr=rate,total_steps=args.epochs*batches,pct_start=.13)
     best=-1
     print("train",len(data.train),"valid",len(data.val),"parameters",sum(p.numel() for p in model.parameters()))
     for epoch in range(1,args.epochs+1):
@@ -262,6 +280,9 @@ def main():
             reg=(F.smooth_l1_loss(pred[:,8:11],target,beta=.15,reduction="none").mean(1)*weights).mean()
             key=(F.smooth_l1_loss(pred[:,11:],marks,beta=.03,reduction="none").mean(1)*(marks[:,4]>0)).mean()
             loss=cls+reg*3+key*9+auxiliary*2.4
+            if args.paired:
+                from paired import supervision
+                loss=loss+supervision(pred,target,states)
             loss.backward()
             opt.step()
             schedule.step()
@@ -282,6 +303,10 @@ def main():
         print(f"epoch {epoch} time {time.monotonic()-start:.1f}s loss {loss_sum/batches:.4f} "
               f"valid recall {recall:.3f} false {false:.4f} direction-all {correct:.3f} direction-seen {selective:.3f}",flush=True)
         metric=correct-.95*false+.12*recall
+        if args.paired:
+            metric-=.55*false
+            if epoch in (1,5,10,16,24,32,40):
+                torch.save(candidate.state_dict(),args.out/f"epoch{epoch}.pt")
         if metric>best:
             best=metric
             torch.save(candidate.state_dict(),args.out/"best.pt")
