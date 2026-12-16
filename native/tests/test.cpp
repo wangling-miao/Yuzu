@@ -1,0 +1,97 @@
+#include "geometry.hpp"
+#include "landmarks.hpp"
+#include <iostream>
+#include <string>
+#include <vector>
+#include <stdexcept>
+#include <limits>
+using namespace yz;
+#define REQUIRE(x) do { if (!(x)) throw std::runtime_error("failed: " #x); } while(false)
+static bool near(float a, float b) { return std::abs(a-b)<.01f; }
+static void geometry() {
+    uint8_t pixels[] = {1,2,3,255,4,5,6,255,0,0,0,0,7,8,9,255,10,11,12,255};
+    Frame f{pixels,2,2,12};
+    float rgb[12]{};
+    sample<2,true>(f,Square::fit(f),rgb,114,1,0);
+    REQUIRE(rgb[0]==3 && rgb[3]==12 && rgb[4]==2 && rgb[8]==1 && rgb[10]==7);
+    sample<2,false>(f,Square::fit(f),rgb,0,1,0);
+    REQUIRE(rgb[0]==3 && rgb[1]==2 && rgb[8]==7);
+    Frame wide{nullptr,1280,720,5120};
+    auto image=Square::fit(wide);
+    REQUIRE(image.pixel(.5f,.5f).x==640 && image.pixel(.5f,0).y==-280);
+    float logits[box_count]{},boxes[box_count*16]{};
+    REQUIRE(face_box(boxes,logits,image).side==0);
+    logits[512]=8; boxes[512*16+2]=32; boxes[512*16+6]=1;
+    auto crop=face_box(boxes,logits,image);
+    REQUIRE(near(crop.cx,80) && near(crop.cy,-200) && near(crop.side,480));
+    REQUIRE(near(crop.cosine,1) && near(crop.sine,0));
+    std::array<V3,478> mesh{};
+    mesh[263]={100,0,0}; mesh[152]={0,100,0};
+    yz_result r{};
+    REQUIRE(head(mesh,r) && near(r.yaw,0) && near(r.roll,0) && near(r.pitch,0));
+    mesh[263]={100,0,100}; REQUIRE(head(mesh,r) && near(r.yaw,45));
+    mesh[263]={100,0,0}; mesh[152]={0,100,100}; REQUIRE(head(mesh,r) && near(r.pitch,45));
+    mesh[263]={100,100,0}; mesh[152]={-100,100,0}; REQUIRE(head(mesh,r) && near(r.roll,45));
+    float b[52]{};
+    b[9]=.9f; b[10]=.12f; b[25]=.67f; b[44]=.5f; b[45]=.7f;
+    expression(b,r);
+    REQUIRE(near(r.blink_left,.9f) && near(r.blink_right,.12f) && near(r.jaw,.67f) && near(r.smile,.6f));
+    REQUIRE(blend_input[0]==0 && blend_input.back()==477);
+    std::vector<float> y(56*yolo_count);
+    auto kp=[&](int k,float x,float v,float score) {
+        y[(5+3*k)*yolo_count]=x; y[(6+3*k)*yolo_count]=v; y[(7+3*k)*yolo_count]=score;
+    };
+    y[4*yolo_count]=.87f;
+    kp(5,400,320,.95f); kp(6,240,320,.8f); kp(7,410,400,.89f); kp(9,430,200,.77f);
+    kp(10,20,50,.8f); // letterbox padding
+    r={}; pose(y.data(),wide,r);
+    REQUIRE(r.present==1 && near(r.shoulder_l.x,800) && near(r.shoulder_r.y,360));
+    REQUIRE(near(r.wrist_l.y,120) && r.wrist_r.score==0 && near(r.elbow_l.x,820));
+    kp(5,400,320,.1f); r={}; pose(y.data(),wide,r); REQUIRE(!r.present);
+    REQUIRE(unit(std::numeric_limits<float>::quiet_NaN())==0);
+}
+int main(int argc,char** argv) {
+    try {
+        REQUIRE(yz_abi()==1 && sizeof(yz_result)==120);
+        char msg[4096]{};
+        yz_engine* handle=nullptr;
+        REQUIRE(yz_create(2,YUZU_FACE,"CPU",".",&handle,msg,sizeof(msg))!=0 && !handle);
+        REQUIRE(yz_create(1,0,"CPU",".",&handle,msg,sizeof(msg))!=0);
+        REQUIRE(yz_create(1,1,"AUTO",".",&handle,msg,sizeof(msg))!=0);
+        yz_result r{};
+        REQUIRE(yz_run(nullptr,nullptr,0,2,2,8,&r,119,msg,sizeof(msg))!=0);
+        yz_destroy(nullptr);
+        geometry();
+        std::cout<<"PASS ABI, geometry, anchors, expressions and keypoints\n";
+        if (argc<2) return 0;
+        std::string path=argv[1];
+        REQUIRE(!yz_probe(msg,sizeof(msg)));
+        std::cout<<msg<<'\n';
+        bool has_npu=std::string(msg).find("\nNPU")!=std::string::npos;
+        REQUIRE(yz_create(1,1,"CPU","missing-directory",&handle,msg,sizeof(msg))!=0 && !handle);
+        if (!has_npu) {
+            REQUIRE(yz_create(1,1,"NPU",path.c_str(),&handle,msg,sizeof(msg))!=0 && !handle && *msg);
+            std::cout<<"PASS missing NPU rejected without fallback\n";
+        }
+        for (int type:{YUZU_FACE,YUZU_POSE}) {
+            auto file=(type==YUZU_FACE)?path:path+"/yolo11n-pose.onnx";
+            if (yz_create(1,type,"CPU",file.c_str(),&handle,msg,sizeof(msg))) throw std::runtime_error(msg);
+            REQUIRE(handle && std::string(msg).rfind("CPU",0)==0);
+            std::vector<uint8_t> blank(644*480*4,120);
+            const auto n=uint32_t(blank.size());
+            REQUIRE(yz_run(handle,blank.data(),n,640,480,1280,&r,sizeof(r),msg,sizeof(msg))!=0);
+            REQUIRE(yz_run(handle,blank.data(),n-4000,640,480,2576,&r,sizeof(r),msg,sizeof(msg))!=0);
+            for (int i=0;i<3;++i) {
+                r.present=1;
+                REQUIRE(!yz_run(handle,blank.data(),n,640,480,2576,&r,sizeof(r),msg,sizeof(msg)));
+                REQUIRE(r.present==0 && r.confidence==0);
+            }
+            yz_destroy(handle); handle=nullptr;
+            std::cout<<"PASS real CPU blank video pipeline "<<type<<"\n";
+        }
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr<<e.what()<<'\n';
+        return 1;
+    }
+}

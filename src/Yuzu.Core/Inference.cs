@@ -1,0 +1,196 @@
+using System.Buffers;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Channels;
+using Microsoft.Win32.SafeHandles;
+
+namespace Yuzu.Core;
+
+public enum Pipeline { Face = 1, Pose = 2 }
+public enum Backend { CPU, NPU }
+
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+public readonly record struct Joint(float X, float Y, float Score)
+{
+    public bool Visible => Score >= .48f && float.IsFinite(X) && float.IsFinite(Y);
+    public float Distance(Joint other) => float.Hypot(X - other.X, Y - other.Y);
+}
+
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+public struct Observation
+{
+    public uint Present;
+    public float Confidence, Yaw, Pitch, Roll, BlinkLeft, BlinkRight, Jaw, Smile;
+    public Joint Nose, ShoulderL, ShoulderR, ElbowL, ElbowR, WristL, WristR;
+    public readonly bool Seen => Present == 1 && Confidence >= .45f;
+}
+
+public sealed record Sample(Observation Data, long Time, double Milliseconds = 0);
+public sealed record DeviceState(string Actual, string? Error = null)
+{
+    public bool Ready => Actual.Length > 0 && Error == null;
+    public override string ToString() => Error ?? (Ready ? Actual : "未启动");
+}
+
+public interface IProcessor : IDisposable
+{
+    string Actual { get; }
+    Observation Infer(VideoFrame frame);
+}
+
+public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProcessor
+{
+    const string Dll = "yuzu_tracker";
+    const uint Abi = 1;
+    const int Capacity = 4096;
+    readonly byte[] message = new byte[Capacity];
+    public string Actual { get; }
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    static extern uint yz_abi();
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    static extern int yz_probe([Out] byte[] message, uint capacity);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    static extern int yz_create(uint abi, Pipeline kind,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string device, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+        out IntPtr result, [Out] byte[] message, uint capacity);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    static extern int yz_run(NativeProcessor engine, byte[] bgra, uint bytes, int width, int height, int stride,
+        out Observation result, uint size, [Out] byte[] message, uint capacity);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    static extern void yz_destroy(IntPtr engine);
+
+    static string Decode(byte[] bytes) => Encoding.UTF8.GetString(bytes.AsSpan(0, Array.IndexOf(bytes, (byte)0)));
+    static void CheckAbi()
+    {
+        if (yz_abi() != Abi || Marshal.SizeOf<Observation>() != 120 ||
+            Marshal.OffsetOf<Observation>(nameof(Observation.Nose)).ToInt32() != 36)
+            throw new InvalidDataException("推理库与程序版本不匹配，请重新完整解压。");
+    }
+    public static string Probe()
+    {
+        CheckAbi();
+        var text = new byte[Capacity];
+        if (yz_probe(text, Capacity) != 0) throw new InvalidOperationException(Decode(text));
+        return Decode(text);
+    }
+
+    public NativeProcessor(Pipeline kind, Backend backend, string path) : base(true)
+    {
+        CheckAbi();
+        if (yz_create(Abi, kind, backend.ToString(), Path.GetFullPath(path), out var ptr, message, Capacity) != 0)
+            throw new InvalidOperationException(Decode(message));
+        SetHandle(ptr);
+        Actual = Decode(message);
+    }
+
+    public Observation Infer(VideoFrame frame)
+    {
+        if (yz_run(this, frame.Bytes, (uint)frame.ByteCount, frame.Width, frame.Height, frame.Stride,
+            out var output, (uint)Marshal.SizeOf<Observation>(), message, Capacity) != 0)
+            throw new InvalidOperationException(Decode(message));
+        return output;
+    }
+
+    protected override bool ReleaseHandle()
+    {
+        yz_destroy(handle);
+        return true;
+    }
+}
+
+// The camera writes once and transfers one reference to the session. The preview
+// and two inference queues can share this memory. The final owner clears it.
+public sealed class VideoFrame : IDisposable
+{
+    public byte[] Bytes { get; }
+    public int Width { get; }
+    public int Height { get; }
+    public int Stride => Width * 4;
+    public int ByteCount => Stride * Height;
+    public long Time { get; }
+    int owners = 1;
+
+    public VideoFrame(int width, int height, long time)
+    {
+        if (width is < 1 or > 8192 || height is < 1 or > 8192) throw new ArgumentOutOfRangeException(nameof(width));
+        Width = width;
+        Height = height;
+        Time = time;
+        Bytes = ArrayPool<byte>.Shared.Rent(ByteCount);
+    }
+    internal VideoFrame Retain()
+    {
+        Interlocked.Increment(ref owners);
+        return this;
+    }
+    public void Dispose()
+    {
+        var left = Interlocked.Decrement(ref owners);
+        if (left == 0) ArrayPool<byte>.Shared.Return(Bytes, clearArray: true);
+        else if (left < 0) throw new ObjectDisposedException(nameof(VideoFrame));
+    }
+}
+
+// A slow model may drop work, but can never form a queue of old camera images.
+public sealed class InferenceLane : IAsyncDisposable
+{
+    readonly Channel<VideoFrame> pending = Channel.CreateBounded<VideoFrame>(
+        new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true },
+        static dropped => dropped.Dispose());
+    readonly Task worker;
+    readonly int period;
+    long next;
+    volatile bool closed;
+    volatile Sample? latest;
+    volatile DeviceState state;
+    public Sample? Latest => latest;
+    public DeviceState State => state;
+
+    public InferenceLane(IProcessor processor, int framesPerSecond)
+    {
+        period = 1000 / Math.Clamp(framesPerSecond, 1, 60);
+        state = new(processor.Actual);
+        worker = Task.Run(async () =>
+        {
+            try
+            {
+                await foreach (var frame in pending.Reader.ReadAllAsync().ConfigureAwait(false))
+                {
+                    using (frame)
+                    {
+                        if (closed) continue;
+                        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+                        var observation = processor.Infer(frame);
+                        latest = new(observation, frame.Time,
+                            System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                latest = null;
+                state = new("", $"{processor.Actual} 推理中断 · {ex.Message}");
+            }
+            finally
+            {
+                closed = true;
+                pending.Writer.TryComplete();
+                while (pending.Reader.TryRead(out var frame)) frame.Dispose();
+                processor.Dispose();
+            }
+        });
+    }
+    public void Offer(VideoFrame frame)
+    {
+        if (closed || frame.Time < next) return;
+        next = frame.Time + period;
+        if (!pending.Writer.TryWrite(frame.Retain())) frame.Dispose();
+    }
+    public async ValueTask DisposeAsync()
+    {
+        closed = true;
+        pending.Writer.TryComplete();
+        await worker.ConfigureAwait(false);
+    }
+}

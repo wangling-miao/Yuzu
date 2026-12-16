@@ -1,0 +1,47 @@
+#pragma once
+#include <stdint.h>
+
+#if defined(_WIN32)
+# if defined(YUZU_BUILD)
+#  define YUZU_API __declspec(dllexport)
+# else
+#  define YUZU_API __declspec(dllimport)
+# endif
+#else
+# define YUZU_API __attribute__((visibility("default")))
+#endif
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define YUZU_ABI 1u
+enum { YUZU_FACE = 1, YUZU_POSE = 2 };
+typedef struct yz_engine yz_engine;
+
+// Positions in original, unmirrored image pixels. Right = +X, down = +Y.
+// Left/right name the subject's anatomical side. Scores range from 0 to 1.
+typedef struct yz_point { float x, y, score; } yz_point;
+typedef struct yz_result {
+    uint32_t present;
+    float confidence;
+    // Degrees, +yaw looks image-right, +pitch down, +roll clockwise.
+    float yaw, pitch, roll, blink_left, blink_right, jaw, smile;
+    yz_point nose, shoulder_l, shoulder_r, elbow_l, elbow_r, wrist_l, wrist_r;
+} yz_result;
+
+// Status = 0 for success (including absence); nonzero for error. All text UTF-8.
+// The caller owns all buffers. A handle is single-threaded, including destruction.
+// face path is a directory containing the 3 models; pose path is one ONNX file.
+// Only the exact strings CPU and NPU are accepted. No implicit fallback.
+YUZU_API uint32_t yz_abi(void);
+YUZU_API int yz_probe(char* message, uint32_t capacity);
+YUZU_API int yz_create(uint32_t abi, int kind, const char* device, const char* path,
+                       yz_engine** handle, char* message, uint32_t capacity);
+YUZU_API int yz_run(yz_engine* handle, const uint8_t* bgra, uint32_t bytes,
+                    int width, int height, int stride, yz_result* result,
+                    uint32_t result_bytes, char* message, uint32_t capacity);
+YUZU_API void yz_destroy(yz_engine* handle);
+
+#ifdef __cplusplus
+}
+#endif

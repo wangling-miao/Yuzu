@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <EmbeddedResource Include="models.json" LogicalName="Yuzu.models.json" />
+  </ItemGroup>
+</Project>

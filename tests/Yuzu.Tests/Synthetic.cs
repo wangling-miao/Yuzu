@@ -1,0 +1,98 @@
+using Yuzu.Core;
+
+namespace Yuzu.Tests;
+
+// Deterministic test image built entirely from shading functions. No camera,
+// photograph or recorded inference result is used by this fixture.
+static class Synthetic
+{
+    public static VideoFrame Draw(float lift=0, float shut=0, float jaw=0, float roll=0)
+    {
+        var f=new VideoFrame(640,480,Environment.TickCount64);
+        var pixels=f.Bytes;
+        for (int y=0;y<480;y++)
+        for (int x=0;x<640;x++)
+        {
+            int i=(y*640+x)*4;
+            int light=195+(x+y)/40;
+            pixels[i]=(byte)(light+8); pixels[i+1]=(byte)(light+4); pixels[i+2]=(byte)light; pixels[i+3]=255;
+        }
+        void Spot(double cx,double cy,double rx,double ry,int color,double angle=0,double shade=0,double feather=.06)
+        {
+            double c=Math.Cos(angle),s=Math.Sin(angle);
+            int ex=(int)Math.Ceiling(Math.Abs(rx*c)+Math.Abs(ry*s)), ey=(int)Math.Ceiling(Math.Abs(rx*s)+Math.Abs(ry*c));
+            for(int y=Math.Max(0,(int)cy-ey);y<=Math.Min(f.Height-1,(int)cy+ey);++y)
+            for(int x=Math.Max(0,(int)cx-ex);x<=Math.Min(f.Width-1,(int)cx+ex);++x)
+            {
+                double u=((x-cx)*c+(y-cy)*s)/rx,v=(-(x-cx)*s+(y-cy)*c)/ry;
+                double d=u*u+v*v;
+                if(d>1) continue;
+                int p=(y*f.Width+x)*4;
+                double a=Math.Min(1,(1-d)/feather);
+                double light=1+shade*(.27-.64*d-.29*u-.26*v);
+                for(int n=0;n<3;n++)
+                {
+                    double src=((color>>(n*8))&255)*light;
+                    pixels[p+n]=(byte)Math.Clamp(pixels[p+n]*(1-a)+src*a,0,255);
+                }
+            }
+        }
+        void Segment(double ax,double ay,double bx,double by,double radius,int color)
+        {
+            double x=bx-ax,y=by-ay;
+            Spot((ax+bx)/2,(ay+by)/2,Math.Sqrt(x*x+y*y)*.5+radius*.8,radius,color,Math.Atan2(y,x),.45);
+        }
+        // Shirt, raised/relaxed sleeves and hands.
+        Spot(320,457,126,209,0x286789,0,.55);
+        Spot(320,321,132,70,0x286789,0,.4);
+        for(int side=-1;side<=1;side+=2)
+        {
+            double t=side==1?lift:0;
+            double sx=320+side*101,sy=298,ex=sx+side*(32+t*62),ey=sy+111-t*143;
+            double wx=ex+side*(13+t*20),wy=ey+107-t*230;
+            Segment(sx,sy,ex,ey,41,0x286789);
+            Segment(ex,ey,wx,wy,34,0x266184);
+            Spot(wx,wy+(t>.5?-13:13),23,38,0xd49272,0,.46);
+            if(t>.5)
+                for(int i=-2;i<=2;i++) Spot(wx+i*9,wy-40+Math.Abs(i)*5,6,25,0xe6a582,i*.09,.4);
+        }
+        Spot(320,263,55,45,0x184055);
+        Spot(320,230,41,68,0xba7959,0,.6);
+        Spot(320,136,86,107,0x342422,0,.7);
+        void Face(double x,double y,double rx,double ry,int color,double angle=0,double shade=0,double feather=.06)
+        {
+            Spot(320+x*Math.Cos(roll)-y*Math.Sin(roll),146+x*Math.Sin(roll)+y*Math.Cos(roll),
+                rx,ry,color,angle+roll,shade,feather);
+        }
+        for(int s=-1;s<=1;s+=2) Face(72*s,8,11,22,0xd18e70,s*.2,.4);
+        Face(0,1,73,95,0xe5a881,0,.52);
+        Face(-6,15,62,79,0xf4b893,0,.32,.75);
+        Face(-22,-79,62,27,0x382825,-.21,.7);
+        Face(48,-62,33,22,0x382825,.78,.55);
+        for(int s=-1;s<=1;s+=2)
+        {
+            double x=s*29;
+            Face(x,-7,26,18,0xa26852,0,.2,1);
+            Face(x,-20,21,4,0x563024,s*-.11,.35,.5);
+            Face(x,-4,17,1.5+6*(1-shut),0x492d26,-s*.06,.2);
+            if(shut<.8)
+            {
+                Face(x,-3,15,6*(1-shut),0xf6ede5,-s*.06,.22);
+                Face(x,-3,6.6,6.6*(1-shut),0x473126,0,.6);
+                Face(x,-4,3.5,4*(1-shut),0x181614);
+                Face(x-2,-6,1.7,1.6,0xffffff);
+            }
+            Face(s*41,23,20,13,0xe39682,0,.07,1);
+        }
+        Face(4,10,11,28,0xab6d55,-.1,.2,1);
+        Face(-1,10,9,25,0xf3ba93,0,.34,.65);
+        Face(0,24,14,7,0xb9755c,0,.35,.4);
+        Face(-2,21,8,6,0xf3b697,0,.5,.4);
+        for(int s=-1;s<=1;s+=2) Face(8*s,26,4,2,0x67392e,0,.15,.5);
+        Face(0,47+jaw*7,28,7+jaw*15,0xbc665f,0,.3,.46);
+        Face(0,46+jaw*7,25,1.5+jaw*14,0x532728,0,.3);
+        if(jaw>.5) Face(0,46,20,3,0xf4ded3,0,.3);
+        Face(0,53+jaw*20,17,3,0xeea096,0,.15,.7);
+        return f;
+    }
+}

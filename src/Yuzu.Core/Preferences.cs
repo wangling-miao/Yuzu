@@ -1,0 +1,49 @@
+using System.Text.Json;
+
+namespace Yuzu.Core;
+
+public sealed record Preferences
+{
+    public int Version { get; init; } = 1;
+    public bool Complete { get; init; }
+    public string CameraId { get; init; } = "";
+    public bool Mirror { get; init; } = true;
+    public Backend Face { get; init; } = Backend.CPU;
+    public Backend Pose { get; init; } = Backend.CPU;
+    public int FaceRate { get; init; } = 30;
+    public int PoseRate { get; init; } = 15;
+    public Neutral Zero { get; init; } = new();
+    public double Size { get; init; } = 1;
+    public bool Topmost { get; init; } = true;
+    public bool StartTracking { get; init; }
+    public string AvatarPath { get; init; } = "";
+    public double? Left { get; init; }
+    public double? Top { get; init; }
+    public bool Usable => Complete && Version == 1 && !string.IsNullOrWhiteSpace(CameraId) &&
+        Enum.IsDefined(Face) && Enum.IsDefined(Pose) && FaceRate is >= 5 and <= 60 && PoseRate is >= 5 and <= 60 &&
+        Zero is { Valid: true } && Size is >= .55 and <= 2.5;
+
+    public static Preferences Load(string path)
+    {
+        try
+        {
+            using var file=File.OpenRead(path);
+            if (file.Length<65536 && JsonSerializer.Deserialize<Preferences>(file) is { Usable: true } prefs)
+                return prefs;
+        }
+        catch (Exception e) when (e is JsonException or UnauthorizedAccessException or IOException) { }
+        return new();
+    }
+
+    public void Save(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try
+        {
+            File.WriteAllText(temp,JsonSerializer.Serialize(this));
+            File.Move(temp,path,true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+}
