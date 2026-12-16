@@ -46,6 +46,15 @@ public partial class App
             return frame;
         }
 
+        var updates=new SmokeRelease();
+        updateClient=()=>new HttpClient(updates,false);
+        bool acceptRelease=false;
+        int prompts=0,openedPages=0;
+        ReleaseResult? notice=null;
+        Uri? openedRelease=null;
+        updatePrompt=(r,_)=>{ prompts++; notice=r;return acceptRelease; };
+        openUpdate=uri=>{ openedPages++; openedRelease=uri; };
+
         // The atlas is generated in the private test directory, not bundled.
         // Read actual WPF pixels so that white silhouettes and swapped axes
         // are distinguishable from a successful asset parse.
@@ -719,6 +728,24 @@ public partial class App
         }
         menu.Close();
         Mark("tray menu renders actions and actual execution devices");
+        var updateSession=runtime.Session;
+        int updateOpens=opens;
+        for(int i=1;i<=3;i++)
+        {
+            acceptRelease=i==3;
+            checkUpdates.PerformClick();
+            Check(checking && !checkUpdates.Enabled,"updates must not block the UI");
+            checkUpdates.PerformClick();
+            await Until(()=>!checking,"manual update check");
+            Check(updates.Requests==i && prompts==i && checkUpdates.Enabled &&
+                checkUpdates.Text=="检查更新" && openedPages==(i==3?1:0) &&
+                notice?.Status==(i==1?ReleaseStatus.Limited:ReleaseStatus.Available),
+                "rate limit, recover, decline or open update");
+        }
+        Check(openedRelease?.AbsoluteUri=="https://github.com/wangling-miao/Yuzu/releases/tag/v99.10.2" &&
+            runtime.Session==updateSession && updateOpens==opens,"only official stable release, camera unchanged");
+        Mark("tray update check: simulated rate limit, retry, decline, confirm stable page, no socket or browser");
+        updates.Dispose();
         var appSession=runtime.Session!;
         int openAtMenu=opens;
         long poseAtMenu=appSession.Pose?.Time??0;
@@ -923,6 +950,21 @@ public partial class App
     }
 
     // This handler is used exclusively by --self-test. It never opens a socket.
+    sealed class SmokeRelease:HttpMessageHandler
+    {
+        internal int Requests;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+        {
+            if(request.Method!=HttpMethod.Get || request.RequestUri!=ReleaseChecker.Latest || request.Content!=null ||
+               request.Headers.Authorization!=null || request.Headers.Contains("Cookie"))
+                throw new InvalidOperationException("unexpected update request");
+            Requests++;
+            await Task.Delay(80,token).ConfigureAwait(false);
+            return new HttpResponseMessage(Requests==1?HttpStatusCode.TooManyRequests:HttpStatusCode.OK) {
+                RequestMessage=request, Content=new StringContent("""{"tag_name":"v99.10.2","draft":false,"prerelease":false}""") };
+        }
+    }
+
     sealed class SmokeNetwork : HttpMessageHandler
     {
         int requests;
