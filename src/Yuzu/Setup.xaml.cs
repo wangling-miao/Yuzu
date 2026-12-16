@@ -56,10 +56,7 @@ public partial class Setup : Window
             if(SpeechLevel.SelectedIndex>=0)
                 choice=choice with { Sensitivity=(MouthSensitivity)SpeechLevel.SelectedIndex };
         };
-        FaceDevice.ItemsSource=BodyDevice.ItemsSource=Enum.GetValues<Backend>();
-        FaceRate.ItemsSource=BodyRate.ItemsSource=new int[]{10,15,20,24,30};
-        FaceDevice.SelectedItem=choice.Face; BodyDevice.SelectedItem=choice.Pose;
-        FaceRate.SelectedItem=choice.FaceRate; BodyRate.SelectedItem=choice.PoseRate;
+        InitTrackingOptions();
         cameraId=choice.CameraId;
         SelectCharacter(Runtime.ModelPath(choice));
         ShowPage(0);
@@ -158,9 +155,7 @@ public partial class Setup : Window
         TryDemo.IsEnabled=!preparing && modelOk;
         UseCpu.IsEnabled=step==2 && Next.IsEnabled;
         foreach (var panel in pages) panel.IsEnabled=!preparing;
-        Fetch.IsEnabled=Offline.IsEnabled=!preparing && !Available &&
-            (installed.PoseFile!=null || Confirmed);
-        Fetch.Visibility=Offline.Visibility=Available?Visibility.Collapsed:Visibility.Visible;
+        PackageButtons();
     }
 
     async Task Work(Func<Task> operation)
@@ -189,15 +184,18 @@ public partial class Setup : Window
         environmentOk=false;
         try
         {
-            string probe=await Task.Run(NativeProcessor.Probe,cancel.Token);
+            await runtime.DetectAsync(cancel.Token);
+            string probe=runtime.IntelReport;
             var lines=probe.Split('\n',StringSplitOptions.TrimEntries);
             RuntimeInfo.Text=string.Join("\n",lines.Select((line,i)=>i==0?line.Split('-')[0]:line));
-            hasNpu=lines.Any(l=>l.StartsWith("NPU",StringComparison.Ordinal));
+            hasNpu=runtime.Available.Intel;
+            RefreshDeviceChoices();
+            if(runtime.Amd?.Hardware.Found==true) RuntimeInfo.Text+="\n"+runtime.Amd.Hardware.Message;
             environmentOk=RuntimeInformation.ProcessArchitecture==Architecture.X64 &&
                 RuntimeInformation.OSArchitecture==Architecture.X64 && OperatingSystem.IsWindowsVersionAtLeast(10,0,19041) &&
                 lines.Any(l=>l.StartsWith("CPU",StringComparison.Ordinal));
             DriverHint.Text=environmentOk
-                ? (hasNpu?"CPU 可用，已检测到 Intel NPU":"CPU 可用　·　找不到 Intel NPU")
+                ? (hasNpu?"CPU 可用，已检测到 Intel NPU":runtime.Amd?.Hardware.Found==true?"CPU 可用，AMD 组件可在下一步检查":"CPU 可用　·　找不到 Intel NPU")
                 : "请使用 Windows 10 版本 2004 或更高版本的 x64 电脑，并检查 CPU 驱动。";
         }
         catch(Exception e)
@@ -238,74 +236,12 @@ public partial class Setup : Window
         }
         catch(Exception e) { CameraResult.Text=CameraErrors.Describe(e); RuntimeInfo.Text+="\n"+Runtime.Detail(e); }
     }
-    async Task InspectAsync()
-    {
-        installed=await Task.Run(runtime.Models.Inspect,cancel.Token);
-        ShowPackages();
-    }
-    void ShowPackages()
-    {
-        BodyLabel.Visibility=PosePackage.Visibility=BodyDevice.Visibility=BodyRate.Visibility=
-            Terms.Visibility=Accept.Visibility=FaceOnly?Visibility.Collapsed:Visibility.Visible;
-        PalmPackage.Visibility=Near?Visibility.Visible:Visibility.Collapsed;
-        FacePackage.Text=installed.FaceDirectory!=null?"面部模型　　已就绪":"面部模型　　请下载或导入";
-        PosePackage.Text=installed.PoseFile!=null?"上半身模型　已就绪":"上半身模型　请下载或导入";
-        PalmPackage.Text=installed.PalmFile!=null?"手掌模型　　已就绪":"手掌模型　　请下载或导入";
-        Source.Text=Available?"文件校验通过，可以离线使用":
-            string.Join("\n",new[]{
-                installed.FaceDirectory==null?"Google · storage.googleapis.com · 3.8 MB":null,
-                Near && installed.PalmFile==null?"Google · storage.googleapis.com · 2 MB":null,
-                !FaceOnly && installed.PoseFile==null?"Ultralytics · GitHub 官方仓库 · 11.9 MB":null
-            }.Where(x=>x!=null));
-        BackendInfo.Text=hasNpu?"首次使用建议选择 CPU，也可以试用 Intel NPU。":
-            "找不到 Intel NPU。保留 CPU 即可继续。";
-        UseCpu.Visibility=Visibility.Collapsed;
-        if (installed.PoseFile!=null && runtime.Prefs.Usable && runtime.Prefs.Mode!=TrackingMode.Face) Accept.IsChecked=true;
-        RefreshButtons();
-    }
-    async Task InstallAsync(bool online)
-    {
-        if(installed.PoseFile==null && !Confirmed) throw new InvalidOperationException("请先阅读并确认模型许可");
-        DownloadBar.Visibility=Visibility.Visible;
-        try
-        {
-            foreach(var package in new[]{ModelStore.Face,ModelStore.Palm,ModelStore.Pose})
-            {
-                bool face=package==ModelStore.Face,palm=package==ModelStore.Palm;
-                if((palm && !Near) || (package==ModelStore.Pose && FaceOnly)) continue;
-                if (face ? installed.FaceDirectory!=null : palm ? installed.PalmFile!=null : installed.PoseFile!=null) continue;
-                var name=face?"face_landmarker.task":package.Files.Keys.Single();
-                DownloadBar.Value=0;
-                var progress=new Progress<double>(amount=>{ if(!disposed) DownloadBar.Value=amount; });
-                UpdateMessage((online?"正在下载并校验":"正在校验")+(face?"面部模型…":palm?"手掌模型…":"上半身模型…"));
-                if(online) await runtime.Models.DownloadAsync(package,progress,cancel.Token);
-                else
-                {
-                    string? path;
-                    if (SelectPackage!=null) path=SelectPackage(name);
-                    else
-                    {
-                        var dialog=new OpenFileDialog {Title="选择官方文件 "+name,Filter=face?"官方模型|*.task":palm?"官方模型|*.tflite":"官方模型|*.onnx"};
-                        path=dialog.ShowDialog(this)==true?dialog.FileName:null;
-                    }
-                    if(path==null) { UpdateMessage("已取消导入");break; }
-                    await using var file=File.OpenRead(path);
-                    await runtime.Models.ImportAsync(package,file,progress,cancel.Token);
-                }
-                UpdateMessage("");
-            }
-        }
-        finally
-        {
-            DownloadBar.Visibility=Visibility.Collapsed;
-            if (!disposed) { await InspectAsync(); Fetch.Content="重新下载"; }
-        }
-    }
-
     async Task StartModelsAsync()
     {
         choice=choice with {
-            Face=(Backend)(FaceDevice.SelectedItem??Backend.CPU), Pose=(Backend)(BodyDevice.SelectedItem??Backend.CPU),
+            Face=DeviceUi.Selected(FaceDevice),Pose=DeviceUi.Selected(BodyDevice),Hand=DeviceUi.Selected(HandDevice),
+            TongueDevice=DeviceUi.Override(TongueDevice),FingerDevice=DeviceUi.Override(FingerDevice),
+            PoseModel=(PoseVariant)PoseSize.SelectedItem,
             FaceRate=(int)(FaceRate.SelectedItem??30),PoseRate=(int)(BodyRate.SelectedItem??15),
             CameraId=cameraId, PreviewMirror=PreviewMirror.IsChecked==true, Mirror=MotionMirror.IsChecked==true,
             Zero=new()
@@ -320,52 +256,27 @@ public partial class Setup : Window
             await runtime.TrackAsync(choice,cancel.Token);
             var session=runtime.Session!;
             long start=Environment.TickCount64;
-            while (session.Face==null || (!FaceOnly && session.Pose==null) || (Near && session.Palm==null))
+            while (session.Face==null || (!FaceOnly && session.Pose==null) || (choice.NeedsPalm && session.Palm==null))
             {
                 if (!Running) throw new InvalidOperationException(session.FaceState.Error??session.PoseState.Error??session.PalmState.Error);
                 if (session.Problem(Environment.TickCount64) is { } failure) throw new InvalidOperationException(failure);
                 if (Environment.TickCount64-start>12000) throw new TimeoutException("未能在 12 秒内获得首帧结果。");
                 await Task.Delay(50,cancel.Token);
             }
+            ShowDecisions(session);
             calibration=null; verified=false;
             Samples.Value=0;
             CalibrationInfo.Text="准备好后点“开始校准”";
             ShowPage(3);
         }
-        catch(Exception ex)
-        {
-            var session=runtime.Session;
-            string? issue=cameraFailure??session?.Problem(Environment.TickCount64);
-            bool npu=choice.Face==Backend.NPU || (!FaceOnly && choice.Pose==Backend.NPU);
-            string which=(session?.FaceState.Error!=null,session?.PoseState.Error!=null) switch
-            {
-                (true,false)=>"面部", (false,true)=>"上半身", _=>"动作"
-            };
-            var raw=session==null?"":$"面部　{session.FaceState}\n上半身　{session.PoseState}\n手掌　{session.PalmState}\n";
-            await runtime.StopAsync();
-            if(disposed) return;
-            BackendInfo.Text=issue!=null?"请返回上一步检查摄像头":npu&&!hasNpu?"找不到 Intel NPU":
-                which+"跟踪启动失败";
-            UseCpu.Visibility=issue==null && npu?Visibility.Visible:Visibility.Collapsed;
-            string hint=ex is TimeoutException?"等待跟踪结果超时。请重试或降低帧率。":
-                npu&&!hasNpu?"找不到 Intel NPU。可以用 CPU 继续，或返回上一步检查驱动。":
-                npu?"请改用 CPU，或返回上一步检查 Intel 驱动。":
-                "请检查设备和模型文件后重试。";
-            UpdateMessage(issue??hint,raw+Runtime.Detail(ex));
-        }
+        catch(Exception ex) { await StartupFailed(ex,cameraFailure); }
     }
-    async void RetryCpu(object sender,RoutedEventArgs e)=>await Work(async ()=>
-    {
-        // Only this explicit action changes a failed NPU selection.
-        FaceDevice.SelectedItem=BodyDevice.SelectedItem=Backend.CPU;
-        await StartModelsAsync();
-    });
     bool FaceOnly=>choice.Mode==TrackingMode.Face;
     bool Wrist=>choice.Mode==TrackingMode.Wrist;
     bool Near=>choice.Mode.UsesPalm();
     bool Confirmed=>FaceOnly || Accept.IsChecked==true;
-    bool Available=>installed.ReadyFor(choice.Mode);
-    bool Running=>runtime.Session?.ReadyFor(choice.Mode)==true;
+    bool Available=>installed.ReadyFor(choice);
+    bool Running=>runtime.Session?.ReadyFor(choice)==true;
     void RefreshGuide()
     {
         Framing.Text=choice.Mode switch {
@@ -409,6 +320,7 @@ public partial class Setup : Window
             try
             {
                 await runtime.TrackAsync(choice,cancel.Token);
+                ShowDecisions(runtime.Session!);
                 CalibrationInfo.Text="准备好后点“开始校准”";
             }
             catch(Exception ex)
@@ -554,7 +466,7 @@ public partial class Setup : Window
             else UpdateMessage("跟踪已暂停。请返回检查跟踪设备。",fault);
             if(step==1) CameraResult.Text="预览已停止";
             if(step==3) Tracking.Text="跟踪已暂停";
-            if(step==4) { FinalState.Text="跟踪已暂停"; MouthState.Text=BlinkSignals.Text=JawSignals.Text=LaneRates.Text=""; }
+            if(step==4) { FinalState.Text="跟踪已暂停"; MouthState.Text=BlinkSignals.Text=JawSignals.Text=LaneRates.Text=DetailSignals.Text=""; }
             Next.IsEnabled=false; calibration=null; verified=false;
             DropPreview();
             return;
@@ -580,19 +492,20 @@ public partial class Setup : Window
         bool handOcclusion=step==4 && Wrist && live.Covering && (!face || missing>0);
         string faceState=handOcclusion?"手掌挡住了脸":face && missing==0?"跟踪中":
             missing is >0 and <=190?"正在找回面部":"请面向镜头";
-        string info=$"面部　{s.FaceState.Actual}　·　{faceState}";
+        string info=$"{DeviceUi.Lane(Pipeline.Face,s.FaceState)}　·　{faceState}";
         if(FaceOnly) info+="　·　只跟踪脸";
         else
         {
-            string status=Near?$"{(Wrist?"手腕跟随":"举手模式")}　·　手掌 {s.PalmState.Actual}":
+            string status=Near?(Wrist?"手腕跟随":"举手模式"):
                 complete?(step==4 && choice.Zero.ElbowsCalibrated?"手臂已校准":"双臂已入镜"):
                 "请让双肘和手腕入镜";
-            info+=$"\n上半身　{s.PoseState.Actual}　·　{status}";
+            info+=$"\n上半身　{s.PoseState.Short}　·　{status}";
+            if(choice.NeedsPalm) info+="　·　"+DeviceUi.Lane(Pipeline.Palm,s.PalmState);
             if(Near) info+="\n"+(step==3?"校准时请放下手":(face && missing==0 || left || right)?hands:"");
             else info+=$"\n手肘 {elbows} / 2    手腕 {wrists} / 2"+(!complete?"    近景可选手腕跟随":"");
         }
         string timings=$"面部 {f?.Milliseconds:0.0} ms"+(FaceOnly?"":$"　上半身 {p?.Milliseconds:0.0} ms")+
-            (Near?$"　手掌 {palm?.Milliseconds:0.0} ms":"");
+            (choice.NeedsPalm?$"　手掌 {palm?.Milliseconds:0.0} ms":"");
         if(Near) timings+=$"\n上半身模型　手肘 {elbows} / 2　手腕 {wrists} / 2";
         Tracking.ToolTip=FinalState.ToolTip=timings;
         if(step==3) Tracking.Text=info;
@@ -620,11 +533,19 @@ public partial class Setup : Window
                 string Timing(string name,Sample? sample,DeviceState state)
                 {
                     var rate=sample is { RateHz:>0 } && sample.Current(now,400)?$"{sample.RateHz:0.0} 帧/秒":"测量中";
-                    return $"{name}　{state.Actual}　{rate}　{sample?.Milliseconds:0.0} ms";
+                    return $"{name}　{state.Short}　{rate}　{sample?.Milliseconds:0.0} ms";
                 }
                 LaneRates.Text=Timing("面部",f,s.FaceState);
                 if(!FaceOnly) LaneRates.Text+="\n"+Timing("上半身",p,s.PoseState);
-                if(Near) LaneRates.Text+="\n"+Timing("手掌",palm,s.PalmState);
+                if(choice.NeedsPalm) LaneRates.Text+="\n"+Timing("手掌",palm,s.PalmState);
+                var details=new List<string>();
+                if(choice.TrackTongue && s.FaceState.Detail is {} t)
+                    details.Add($"舌部 {t.Short} "+(expressions && f!.Data.Metrics.DetailCount>0?
+                        $"{f.Data.Metrics.DetailMilliseconds:0.0} ms · 伸出 {pose.Tongue.Out:P0}":"等待嘴部入镜"));
+                if(choice.UsesFingers && s.PalmState.Detail is {} h)
+                    details.Add($"手指 {h.Short} "+(palm!=null && palm.Current(now,400) && palm.Data.Metrics.DetailCount>0?
+                        $"{palm.Data.Metrics.DetailMilliseconds:0.0} ms · 检查 {palm.Data.Metrics.DetailCount} 只手":"等待手掌入镜"));
+                DetailSignals.Text=string.Join("　",details);
             }
             var lips=pose.Lips;
             MouthState.Text=handOcclusion?"移开手掌后，表情会继续跟随":expressions?$"口型    张嘴 {pose.Jaw:P0}    圆唇 {lips.Funnel:P0}    噘嘴 {lips.Pucker:P0}\n"+

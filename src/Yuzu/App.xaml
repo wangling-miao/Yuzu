@@ -1,8 +1,13 @@
 <Application x:Class="Yuzu.App"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:local="clr-namespace:Yuzu"
   ThemeMode="System" ShutdownMode="OnExplicitShutdown">
   <Application.Resources>
+    <local:OptionLabel x:Key="OptionLabel"/>
+    <DataTemplate x:Key="OptionTemplate">
+      <TextBlock Text="{Binding Converter={StaticResource OptionLabel}}" TextTrimming="CharacterEllipsis"/>
+    </DataTemplate>
     <SolidColorBrush x:Key="Brand" Color="#08776D"/>
     <Style x:Key="ActionButton" TargetType="Button">
       <Setter Property="Background" Value="{StaticResource Brand}"/>

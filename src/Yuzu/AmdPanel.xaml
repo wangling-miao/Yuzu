@@ -1,0 +1,27 @@
+<UserControl x:Class="Yuzu.AmdPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Visibility="Collapsed">
+  <Border BorderThickness="1" CornerRadius="8" BorderBrush="#518A949C" Margin="0,8" Padding="12,9">
+    <StackPanel>
+      <TextBlock FontWeight="SemiBold" Text="AMD NPU · 试验功能"/>
+      <TextBlock x:Name="State" Style="{StaticResource Copy}" Margin="0,3"/>
+      <StackPanel x:Name="Offer">
+        <TextBlock x:Name="Description" Style="{StaticResource Copy}" FontSize="13"/>
+        <TextBlock Style="{StaticResource Copy}" FontSize="13">
+          <Hyperlink Click="License">微软许可 ↗</Hyperlink>
+          <Run Text="    "/>
+          <Hyperlink Click="Terms">AMD 组件条款 ↗</Hyperlink>
+        </TextBlock>
+        <ProgressBar x:Name="Bar" Visibility="Collapsed" Maximum="1" Height="5" Margin="0,5"/>
+        <Button x:Name="Get" Content="获取 AMD 支持" Click="Download" HorizontalAlignment="Left" Padding="12,6" Margin="0,6,0,2"/>
+      </StackPanel>
+      <TextBlock x:Name="Drivers" Style="{StaticResource Copy}" FontSize="13">
+        <Hyperlink Click="Guide">AMD 官方安装指南 ↗</Hyperlink>
+        <Run Text="   更新驱动可能需要管理员权限或重启电脑。"/>
+      </TextBlock>
+      <Expander x:Name="More" Header="详细信息" Margin="0,3">
+        <TextBlock x:Name="Detail" FontSize="12" Style="{StaticResource Copy}"/>
+      </Expander>
+    </StackPanel>
+  </Border>
+</UserControl>

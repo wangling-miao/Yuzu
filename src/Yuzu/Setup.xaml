@@ -101,6 +101,10 @@
           </StackPanel>
           <StackPanel x:Name="Install" Visibility="Collapsed">
             <ComboBox x:Name="TrackingChoice" AutomationProperties.Name="跟踪方式" SelectionChanged="ModeChanged" Margin="0,0,0,8"/>
+            <DockPanel x:Name="PosePicker" Margin="0,2,0,6">
+              <TextBlock Text="姿态模型" VerticalAlignment="Center" Width="76"/>
+              <ComboBox x:Name="PoseSize" AutomationProperties.Name="姿态模型"/>
+            </DockPanel>
             <TextBlock x:Name="FacePackage" Style="{StaticResource Copy}"/>
             <TextBlock x:Name="PosePackage" Style="{StaticResource Copy}"/>
             <TextBlock x:Name="PalmPackage" Style="{StaticResource Copy}"/>
@@ -120,14 +124,31 @@
             <TextBlock Style="{StaticResource LabelText}" Text="跟踪设备与帧率上限"/>
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="76"/><ColumnDefinition/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
-              <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+              <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
               <TextBlock Text="面部" VerticalAlignment="Center"/>
               <ComboBox x:Name="FaceDevice" Grid.Column="1" Margin="0,3,8,3" AutomationProperties.Name="面部设备"/>
               <ComboBox x:Name="FaceRate" Grid.Column="2" Margin="0,3" AutomationProperties.Name="面部帧率"/>
               <TextBlock x:Name="BodyLabel" Grid.Row="1" Text="上半身" VerticalAlignment="Center"/>
               <ComboBox x:Name="BodyDevice" Grid.Row="1" Grid.Column="1" Margin="0,3,8,3" AutomationProperties.Name="上半身设备"/>
               <ComboBox x:Name="BodyRate" Grid.Row="1" Grid.Column="2" Margin="0,3" AutomationProperties.Name="上半身帧率"/>
+              <TextBlock x:Name="HandLabel" Grid.Row="2" Text="手部" VerticalAlignment="Center"/>
+              <ComboBox x:Name="HandDevice" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,3" AutomationProperties.Name="手部设备"/>
             </Grid>
+            <Expander x:Name="AdditionalTracking" Header="手指与舌部" Margin="0,5,0,2">
+              <StackPanel>
+                <DockPanel x:Name="FingerOptions" Margin="0,6,0,0">
+                  <CheckBox x:Name="Fingers" Width="160" Content="逐指跟踪" VerticalAlignment="Center"/>
+                  <ComboBox x:Name="FingerDevice" AutomationProperties.Name="手指设备"/>
+                </DockPanel>
+                <DockPanel Margin="0,6,0,0">
+                  <CheckBox x:Name="Tongue" Width="160" Content="舌部跟踪 · 试验" VerticalAlignment="Center"/>
+                  <ComboBox x:Name="TongueDevice" AutomationProperties.Name="舌部设备"/>
+                </DockPanel>
+                <TextBlock FontSize="12" Style="{StaticResource Copy}" Margin="0,5,0,0"
+                    Text="角色需要相应的指骨和舌部表情。伸舌方向在低光和遮挡时可能不准。"/>
+              </StackPanel>
+            </Expander>
+            <local:AmdPanel x:Name="AmdOptions"/>
             <TextBlock x:Name="BackendInfo" Style="{StaticResource Copy}" FontSize="13" Margin="0,6,0,0"/>
           </StackPanel>
           <StackPanel x:Name="Calibrate" Visibility="Collapsed">
@@ -138,6 +159,10 @@
             <TextBlock x:Name="LeftGuide" Style="{StaticResource Copy}" FontSize="13"/>
             <TextBlock Style="{StaticResource LabelText}" Text="实时状态"/>
             <TextBlock x:Name="Tracking" Style="{StaticResource Copy}"/>
+            <TextBlock x:Name="AutoHint" FontSize="13" Style="{StaticResource Copy}"/>
+            <Expander x:Name="ChoiceNotes" Header="设备选择详情">
+              <TextBlock x:Name="AutoReasons" FontSize="12" Style="{StaticResource Copy}"/>
+            </Expander>
             <ProgressBar x:Name="Samples" Height="6" Maximum="10" Margin="0,18,0,9"/>
             <TextBlock x:Name="CalibrationInfo" Style="{StaticResource Copy}"/>
           </StackPanel>
@@ -160,6 +185,7 @@
               <StackPanel>
                 <TextBlock x:Name="BlinkSignals" MinHeight="38" FontSize="13" Style="{StaticResource Copy}"/>
                 <TextBlock x:Name="JawSignals" Style="{StaticResource Copy}" FontSize="13" Margin="0,0,0,6"/>
+                <TextBlock x:Name="DetailSignals" Style="{StaticResource Copy}" FontSize="13" Margin="0,0,0,4"/>
                 <TextBlock x:Name="LaneRates" MinHeight="56" FontSize="13" Style="{StaticResource Copy}"/>
               </StackPanel>
             </Expander>

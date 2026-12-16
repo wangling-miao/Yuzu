@@ -14,8 +14,20 @@ internal sealed class Runtime : IDisposable
     LiveMotion motion=new(()=>default);
     public Func<ICamera> CameraFactory { get; set; }=()=>new Camera();
     public Func<Task<CameraInfo[]>> Cameras { get; set; }=Camera.ListAsync;
-    public Func<Pipeline,Backend,Installed,IProcessor> Processor { get; set; }=
-        (kind,backend,paths)=>new NativeProcessor(kind,backend,paths.PathFor(kind));
+    readonly WindowsMl winml;
+    public AmdStatus? Amd { get; private set; }
+    public DeviceAvailability Available { get; private set; }=new(false,false);
+    public string IntelReport { get; private set; }="";
+    public async Task DetectAsync(CancellationToken token=default,IProgress<double>? consentedDownload=null)
+    {
+        var report=await Task.Run(NativeProcessor.Probe,token);
+        AmdStatus amd=consentedDownload==null?await winml.ProbeAsync(token):
+            await winml.AcquireWithConsentAsync(consentedDownload,token);
+        token.ThrowIfCancellationRequested();
+        IntelReport=report;
+        Amd=amd;
+        Available=amd.Combine(report);
+    }
     public static string Bundled(string name) => Path.Combine(AppContext.BaseDirectory,"Characters",name+".glb");
     public static string DefaultModel => Bundled("Mint");
     public static string ModelPath(Preferences prefs) => string.IsNullOrEmpty(prefs.AvatarPath)?DefaultModel:prefs.AvatarPath;
@@ -23,8 +35,9 @@ internal sealed class Runtime : IDisposable
     {
         http=new(transport??new HttpClientHandler {UseCookies=false,MaxAutomaticRedirections=6})
             {Timeout=Timeout.InfiniteTimeSpan};
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("Yuzu-Desktop/0.4");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("Yuzu-Desktop");
         DataPath=data??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"YuzuDesktopPet");
+        winml=new(Path.Combine(DataPath,"backends"));
         settings=Path.Combine(DataPath,"settings.json");
         Prefs=Preferences.Load(settings);
         Models=new(Path.Combine(AppContext.BaseDirectory,"models"),Path.Combine(DataPath,"models"),http);
@@ -50,17 +63,83 @@ internal sealed class Runtime : IDisposable
     public async Task TrackAsync(Preferences selected,CancellationToken token=default)
     {
         var current=Session??throw new InvalidOperationException("请先打开摄像头");
-        var paths=await Task.Run(Models.Inspect,token);
-        if (!paths.ReadyFor(selected.Mode)) throw new InvalidDataException("跟踪模型需要修复。请重新运行设置向导。");
+        var paths=await Task.Run(()=>Models.Inspect(selected.PoseModel),token);
+        if(!paths.ReadyFor(selected)) throw new InvalidDataException("找不到已选模型。请在设置中检查文件。");
+        await DetectAsync(token);
         token.ThrowIfCancellationRequested();
         if (current!=Session) throw new OperationCanceledException();
         var next=new LiveMotion(()=>(current.Face,current.Pose,current.Palm));
         motion=next;
-        await current.EnableAsync(selected,(kind,device)=>Processor(kind,device,paths),next.PalmCompleted);
+        var devices=Available;
+        var amd=Amd?.Provider;
+        await current.EnableAsync(selected,(kind,_)=>DevicePlan.Open(kind,selected,paths,devices,amd),next.PalmCompleted);
         token.ThrowIfCancellationRequested();
-        if (!current.ReadyFor(selected.Mode))
+        if (!current.ReadyFor(selected))
             throw new InvalidOperationException(string.Join("  ",new[]{current.FaceState.Error,current.PoseState.Error,current.PalmState.Error}.Where(x=>x!=null)));
     }
+    // The chosen group is merged into the current preferences at commit
+    // time, so a concurrent drag or change of character cannot be lost.
+    public async Task<DeviceState> ChangeAsync(Pipeline group,Preferences request,CancellationToken token)
+    {
+        var before=Prefs;
+        var current=Session;
+        if(!before.Usable || !before.Enabled(group))
+            throw new InvalidOperationException("请先在设置中启用这项跟踪");
+        Preferences Update(Preferences p)=>group switch {
+            Pipeline.Face=>p with { Face=request.Face,TongueDevice=request.TongueDevice },
+            Pipeline.Palm=>p with { Hand=request.Hand,FingerDevice=request.FingerDevice },
+            Pipeline.Pose=>p with { Pose=request.Pose,PoseModel=request.PoseModel },
+            _=>throw new ArgumentOutOfRangeException(nameof(group))
+        };
+        var proposed=Update(before);
+        var paths=await Task.Run(()=>Models.Inspect(proposed.PoseModel),token);
+        await DetectAsync(token);
+        if(current!=Session) throw new OperationCanceledException();
+        var devices=Available;
+        var amd=Amd?.Provider;
+        IProcessor Candidate()=>DevicePlan.Open(group,proposed,paths,devices,amd);
+        void Commit(DeviceState state)
+        {
+            token.ThrowIfCancellationRequested();
+            if(current!=Session || before.CameraId!=Prefs.CameraId || before.Mode!=Prefs.Mode)
+                throw new OperationCanceledException();
+            if(group==Pipeline.Pose && before.PoseModel!=proposed.PoseModel && proposed.Pose==Backend.Auto &&
+               current?.PoseState.Device is Backend.NPU or Backend.AMD && state.Device==Backend.CPU)
+                throw new InvalidOperationException("新档位无法在 NPU 上运行。请先选择 CPU 再切换。");
+            Save(Update(Prefs));
+        }
+        if(current!=null) return await current.SwitchAsync(group,proposed,Candidate,Commit,token);
+        // A paused user never grants camera access by changing a backend.
+        using var probe=await Task.Run(Candidate,token);
+        Commit(probe.Status);
+        return probe.Status;
+    }
+
+    // Called only after explicit preview/start or a previously saved start preference.
+    // Never acquires models, providers or driver updates on this path.
+    internal async Task<CaptureSession> StartSavedAsync(CancellationToken token)
+    {
+        if(Session!=null) throw new InvalidOperationException("摄像头已打开");
+        var prefs=Prefs;
+        var devices=await Cameras().WaitAsync(TimeSpan.FromSeconds(8),token);
+        if(!devices.Any(d=>d.Id==prefs.CameraId))
+            throw new InvalidOperationException("找不到上次的摄像头。请重新连接，或在设置向导中换一台。");
+        try { await OpenAsync(prefs.CameraId,false,token); }
+        catch(Exception e) { throw new InvalidOperationException(CameraErrors.Describe(e),e); }
+        var opened=Session!;
+        try
+        {
+            await TrackAsync(prefs,token);
+            if(opened!=Session) throw new OperationCanceledException();
+            return opened;
+        }
+        catch
+        {
+            if(opened==Session) await StopAsync();
+            throw;
+        }
+    }
+
     public async Task StopAsync()
     {
         var prior=Session; Session=null;
@@ -126,5 +205,5 @@ internal sealed class Runtime : IDisposable
     }
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]
     static extern bool EnumDisplayDevices(string? name,uint index,ref DisplayDevice device,uint flags);
-    public void Dispose() => http.Dispose();
+    public void Dispose() { winml.Dispose(); http.Dispose(); }
 }
