@@ -9,7 +9,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>disable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <AssemblyTitle>柚星 · 桌宠</AssemblyTitle>
+    <AssemblyTitle>Yuzu · 桌宠</AssemblyTitle>
+    <ApplicationIcon Condition="Exists('../../build/yuzu.ico')">../../build/yuzu.ico</ApplicationIcon>
     <Product>Yuzu Desktop Pet</Product>
     <SatelliteResourceLanguages>zh-Hans;en-US</SatelliteResourceLanguages>
     <DebugType>embedded</DebugType>

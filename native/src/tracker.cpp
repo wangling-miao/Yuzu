@@ -52,6 +52,9 @@ struct Network {
             }
             ov::AnyMap options;
             if (device=="CPU") {
+                // The face and pose networks execute concurrently. Pinning each to
+                // the same first two cores can starve the other on small CPUs.
+                options.insert(ov::hint::enable_cpu_pinning(false));
                 options.insert(ov::inference_num_threads(2));
                 options.insert(ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY));
                 options.insert(ov::hint::inference_precision(ov::element::f32));

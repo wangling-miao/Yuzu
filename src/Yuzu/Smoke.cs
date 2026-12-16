@@ -19,7 +19,7 @@ public partial class App
         {
             var timer=Stopwatch.StartNew();
             while(!ready() && timer.ElapsedMilliseconds<ms) await Task.Delay(40);
-            Check(ready(),step+" / "+wizard?.CurrentError);
+            Check(ready(),step+" / "+wizard?.CurrentError+" / "+wizard?.CalibrationInfo.Text+" / "+wizard?.Tracking.Text);
         }
         static void Press(Button b)
         {
@@ -79,7 +79,22 @@ public partial class App
         Check(w.CurrentStep==3,w.CurrentError+" / "+w.BackendInfo.Text);
         Check(runtime.Session!.FaceState.Actual.StartsWith("CPU") && runtime.Session.PoseState.Actual.StartsWith("CPU"),"CPU execution");
         Press(w.Next);
-        await Until(()=>w.Calibrated && w.CurrentStep==4,"calibration / "+w.CalibrationInfo.Text);
+        long lastMark=-1;
+        bool Calibrated()
+        {
+            long now=Environment.TickCount64;
+            if(lastMark<0 || now-lastMark>750)
+            {
+                lastMark=now;
+                var s=runtime.Session;
+                var f=s?.Face; var p=s?.Pose;
+                File.AppendAllText(Path.Combine(output,"timing.txt"),
+                    $"sample={w.Samples.Value} face={f?.Milliseconds:F1}ms age={now-f?.Time} pose={p?.Milliseconds:F1}ms age={now-p?.Time} {w.CalibrationInfo.Text}\n");
+            }
+            return w.Calibrated && w.CurrentStep==4;
+        }
+        await Until(Calibrated,"calibration");
+        Snapshot((FrameworkElement)w.Content,Path.Combine(output,"tracking.png"));
         Mark("synthetic camera -> both actual OpenVINO CPU pipelines -> calibration");
         Press(w.Next);
         await Until(()=>pet?.IsVisible==true,"desk entry");
@@ -133,8 +148,7 @@ public partial class App
             started();
             if (busy) throw new System.Runtime.InteropServices.COMException("busy",unchecked((int)0x80070020));
             stop=CancellationTokenSource.CreateLinkedTokenSource(token);
-            // Runtime owns lifetime after opening. The first frame is borrowed
-            // synchronously and all subsequent frames run from this isolated loop.
+            // All frames are generated and borrowed on this private test loop.
             var ct=stop.Token;
             work=Task.Run(async ()=>
             {

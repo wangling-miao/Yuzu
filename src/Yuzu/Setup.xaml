@@ -6,7 +6,8 @@
     Width="888" Height="644" MinWidth="760" MinHeight="520"
     FontFamily="Segoe UI Variable Text, Microsoft YaHei UI" FontSize="14"
     UseLayoutRounding="True" SnapsToDevicePixels="True">
-  <Grid Margin="30,22,30,22">
+  <Border Background="{Binding Background, RelativeSource={RelativeSource AncestorType=Window}}" Padding="30,22,30,22">
+  <Grid>
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
       <RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
@@ -33,7 +34,7 @@
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <DockPanel Margin="7,2,7,2">
             <Ellipse Width="8" Height="8" VerticalAlignment="Center" Fill="#97F2CB"/>
-            <TextBlock x:Name="StageCaption" Foreground="#DDFFF2" FontWeight="SemiBold" Margin="8,0,0,0" Text="本地角色"/>
+            <TextBlock TextTrimming="CharacterEllipsis" x:Name="StageCaption" Foreground="#DDFFF2" FontWeight="SemiBold" Margin="8,0,0,0" Text="本地角色"/>
           </DockPanel>
           <Grid Grid.Row="1" Margin="0,8,0,0">
             <Ellipse Fill="#12FFFFFF" Stretch="Uniform" Margin="19"/>
@@ -149,4 +150,5 @@
       <Button x:Name="TryDemo" Click="Demo" Padding="13,7" HorizontalAlignment="Left" Content="仅体验角色 · 不使用摄像头"/>
     </DockPanel>
   </Grid>
+  </Border>
 </Window>

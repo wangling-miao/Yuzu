@@ -50,6 +50,18 @@ static void CheckMotion()
         Require(calibration.Add(new(f,t),new(neutralPose,t),t)==null,"duplicate frame rejected");
     }
     Require(result is { Valid:true,ElbowsCalibrated:true } && result.Yaw==17,"calibrate from samples");
+    // Pose results lag face by 320 ms. Rejecting only the two most recent
+    // timestamps would make calibration impossible on this machine.
+    var slow=new Calibration();
+    Neutral? paired=null;
+    for (long time=0;time<4800 && paired==null;time+=40)
+    {
+        long stamp=(time/360)*360;
+        paired=slow.Add(new(f,time+320,30),new(Pose(),stamp,340),time+360);
+    }
+    Require(paired is {Valid:true},"pair delayed pose with the matching earlier face");
+    var frozen=new Sample(f,100,10000);
+    Require(!frozen.Current(1100,350),"never revive stale results");
     Console.WriteLine("PASS mirrored mapping, angle limits, occlusion, wrong person rejection, calibration, stale input");
 }
 
@@ -101,6 +113,16 @@ static void CheckCpu(string models)
     using var tilt=Synthetic.Draw(1,0,1,.2f);
     var a=face.Infer(neutral); var b=face.Infer(raised); var c=face.Infer(tilt);
     var p=body.Infer(raised);
+    var plain=body.Infer(neutral);
+    var calibration=new Calibration();
+    Neutral? zero=null;
+    for (int i=0;i<Calibration.Needed;i++)
+    {
+        long time=i*80;
+        zero=calibration.Add(new(a,time),new(plain,time),time);
+    }
+    Console.WriteLine($"CPU neutral yaw={a.Yaw:F2} pitch={a.Pitch:F2} roll={a.Roll:F2} paired={Motion.Paired(a,plain)} nose={plain.Nose} shoulders={plain.ShoulderL} / {plain.ShoulderR}");
+    Require(zero is { Valid:true },"CPU neutral calibration: "+calibration.Hint);
     Console.WriteLine($"CPU synthetic face={a.Confidence:F3} blink={a.BlinkLeft:F2}->{b.BlinkLeft:F2}/{b.BlinkRight:F2} jaw={a.Jaw:F2}->{b.Jaw:F2} roll={a.Roll:F2}->{c.Roll:F2}");
     Console.WriteLine($"CPU synthetic pose={p.Confidence:F3} shoulder={p.ShoulderL.Score:F2} elbow={p.ElbowL.Score:F2} wrist={p.WristL.Score:F2}");
     Require(a.Seen && b.Seen && c.Seen && p.Seen,"synthetic subject detected");
@@ -185,6 +207,16 @@ static async Task CheckInstall(string models,string temp)
     Console.WriteLine("PASS first run, restart, HTTP failure, digest failure, retry, tamper detection");
 }
 
+if (args is ["--verify-downloads"])
+{
+    await Integration.Downloads();
+    return;
+}
+if (args is [var folder,"--soak",var duration])
+{
+    await Soak.Run(folder,int.Parse(duration));
+    return;
+}
 Require(args.Length==2,"usage: Yuzu.Tests MODEL_DIR CHARACTER_DIR");
 string tmp=Directory.CreateTempSubdirectory("yuzu-test-").FullName;
 try
@@ -192,6 +224,7 @@ try
     CheckMotion();
     CheckAvatar(Path.Combine(args[1],"Mint.glb"),false);
     CheckAvatar(Path.Combine(args[1],"Orbit.glb"),true);
+    Integration.Variants(args[1],tmp);
     await CheckSession();
     await CheckInstall(args[0],tmp);
     CheckCpu(args[0]);

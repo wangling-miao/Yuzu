@@ -25,7 +25,13 @@ public struct Observation
     public readonly bool Seen => Present == 1 && Confidence >= .45f;
 }
 
-public sealed record Sample(Observation Data, long Time, double Milliseconds = 0);
+public sealed record Sample(Observation Data, long Time, double Milliseconds = 0)
+{
+    // Time is the camera exposure timestamp, not when inference completed.
+    // Give slow devices their measured inference latency, with a hard ceiling.
+    public bool Current(long now,int lifetime) =>
+        now-Time>=0 && now-Time<=Math.Min(900,lifetime+Math.Clamp(Milliseconds,0,600));
+}
 public sealed record DeviceState(string Actual, string? Error = null)
 {
     public bool Ready => Actual.Length > 0 && Error == null;

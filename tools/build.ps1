@@ -31,6 +31,8 @@ if ((Get-FileHash $wheel -Algorithm SHA256).Hash -ne '4820625a8b4e1070738ada559b
 $ov = Join-Path $build 'sdk/openvino'
 python tools/fetch_models.py "$test" --test-pose
 Assert-ExitCode
+python tools/make_icon.py build/yuzu.ico
+Assert-ExitCode
 python tools/make_examples.py "$stage/Characters"
 Assert-ExitCode
 Write-Host '::endgroup::'
@@ -111,9 +113,10 @@ if (!$SkipUiTests) {
     foreach ($argument in @('--self-test',$report,$test)) { $info.ArgumentList.Add($argument) }
     $process = [Diagnostics.Process]::Start($info)
     if (!$process.WaitForExit(120000)) { $process.Kill($true); throw 'Yuzu UI self-test timed out' }
-    foreach ($log in 'smoke.txt','failure.txt','shutdown-error.txt') {
+    foreach ($log in 'smoke.txt','timing.txt','failure.txt','shutdown-error.txt') {
         if (Test-Path "$report/$log") { Get-Content "$report/$log" }
     }
+    Write-Host "Yuzu.exe --self-test exit code $($process.ExitCode)"
     if ($process.ExitCode -ne 0 -or !(Test-Path "$report/smoke.txt") -or !(Select-String 'PASS tray quit' "$report/smoke.txt")) {
         throw "Packaged UI failed, exit code $($process.ExitCode)"
     }

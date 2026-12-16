@@ -111,8 +111,8 @@ public sealed class Smoother
     {
         float dt=last < 0 ? 16 : Math.Clamp(now-last,0,120);
         last=now;
-        var f=face != null && now-face.Time is >= 0 and <= 240 ? face.Data : default;
-        var p=body != null && now-body.Time is >= 0 and <= 360 ? body.Data : default;
+        var f=face != null && face.Current(now,240) ? face.Data : default;
+        var p=body != null && body.Current(now,360) ? body.Data : default;
         var goal=Motion.Map(f,p,zero,mirror);
         float F(float a,float b,float tau) => a+(b-a)*(1-MathF.Exp(-dt/tau));
         float eye(float a,float b) => F(a,b,b>a ? 18 : 46);
@@ -136,18 +136,45 @@ public sealed class Calibration
 {
     public const int Needed=10;
     readonly List<Neutral> samples=[];
+    // Match by exposure time. On slower CPUs the face result closest to a
+    // newly completed pose is often several face updates behind the latest.
+    // Keep observations only, never a camera buffer.
+    readonly List<Sample> faces=[],poses=[];
     long lastFace=-1,lastPose=-1;
+    static void Collect(List<Sample> history,Sample sample,long now)
+    {
+        history.RemoveAll(s=>now-s.Time>900);
+        if(history.Count==0 || history[^1].Time<sample.Time) history.Add(sample);
+        if(history.Count>32) history.RemoveAt(0);
+    }
     public int Count => samples.Count;
     public string Hint { get; private set; }="正视镜头，睁眼闭嘴，双肩放松，手肘自然下垂。";
     public Neutral? Add(Sample? face, Sample? pose, long now)
     {
-        if (face==null || pose==null || now-face.Time>250 || now-pose.Time>350 ||
-            Math.Abs(face.Time-pose.Time)>180 || !Motion.Paired(face.Data,pose.Data))
+        if (face==null || pose==null || !face.Current(now,250) || !pose.Current(now,350) ||
+            !face.Data.Seen || !pose.Data.Seen)
         {
+            faces.Clear(); poses.Clear();
             Hint="请让脸和双肩同时出现在画面里。";
             return null;
         }
-        if (face.Time==lastFace || pose.Time==lastPose) return null;
+        Collect(faces,face,now); Collect(poses,pose,now);
+        if (face.Time<=lastFace || pose.Time<=lastPose) return null;
+        if(face.Time>pose.Time)
+        {
+            var t=pose.Time;
+            face=faces.Where(s=>s.Time>lastFace).MinBy(s=>Math.Abs(s.Time-t))!;
+        }
+        else
+        {
+            var t=face.Time;
+            pose=poses.Where(s=>s.Time>lastPose).MinBy(s=>Math.Abs(s.Time-t))!;
+        }
+        if (Math.Abs(face.Time-pose.Time)>180 || !Motion.Paired(face.Data,pose.Data))
+        {
+            Hint="请让脸和双肩同时出现在画面里，等待两路结果同步。";
+            return null;
+        }
         var f=face.Data; var p=pose.Data;
         if (Math.Abs(f.Yaw)>28 || Math.Abs(f.Roll)>22 || Math.Abs(f.Pitch)>28 ||
             Math.Max(f.BlinkLeft,f.BlinkRight)>.42f || f.Jaw>.34f)
@@ -162,7 +189,7 @@ public sealed class Calibration
         var entry=new Neutral(f.Yaw,f.Pitch,f.Roll,f.BlinkLeft,f.BlinkRight,f.Jaw,f.Smile,
             (p.ShoulderL.Y-nose.Y)/span,(p.ShoulderR.Y-nose.Y)/span,elbows?al:12,elbows?ar:-12,elbows);
         if (!entry.Valid) { Hint="请稍微后退，让肩膀和脸清晰可见。"; return null; }
-        if (lastPose>=0 && now-lastPose>800) samples.Clear();
+        if (lastPose>=0 && pose.Time-lastPose>1000) samples.Clear();
         lastFace=face.Time; lastPose=pose.Time;
         samples.Add(entry);
         Hint=$"请保持放松  {Count} / {Needed}";

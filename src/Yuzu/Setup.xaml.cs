@@ -9,7 +9,7 @@ namespace Yuzu;
 public partial class Setup : Window
 {
     readonly Runtime runtime;
-    readonly DispatcherTimer tick=new() { Interval=TimeSpan.FromMilliseconds(33) };
+    readonly DispatcherTimer tick=new(DispatcherPriority.Input) { Interval=TimeSpan.FromMilliseconds(33) };
     readonly CancellationTokenSource cancel=new();
     readonly List<string> characters=[Runtime.DefaultModel,Runtime.Bundled("Orbit")];
     readonly string[] names=["欢迎使用 Yuzu","检查这台电脑","准备本地模型","校准自然姿势","看看角色的反应"];
@@ -53,7 +53,10 @@ public partial class Setup : Window
             disposed=true; tick.Stop(); cancel.Cancel(); DropPreview();
         };
         var work=SystemParameters.WorkArea;
-        MaxHeight=Math.Max(480,work.Height-12);
+        MaxWidth=Math.Max(600,work.Width-12);
+        MinWidth=Math.Min(MinWidth,MaxWidth);
+        Width=Math.Min(Width,MaxWidth);
+        MaxHeight=Math.Max(420,work.Height-12);
         MinHeight=Math.Min(MinHeight,MaxHeight);
         Height=Math.Min(Height,MaxHeight);
     }
@@ -382,8 +385,8 @@ public partial class Setup : Window
         }
         if (!active) return;
         var f=s.Face; var p=s.Pose;
-        bool face=f!=null && f.Data.Seen && now-f.Time<260;
-        bool body=p!=null && p.Data.Seen && now-p.Time<370 &&
+        bool face=f!=null && f.Data.Seen && f.Current(now,240);
+        bool body=p!=null && p.Data.Seen && p.Current(now,360) &&
             (!face || Motion.Paired(f!.Data,p.Data));
         string info=$"面部   {s.FaceState.Actual}  ·  {f?.Milliseconds:0.0} ms  ·  {(face?"已跟踪":"等待正脸")}\n"+
                     $"上半身   {s.PoseState.Actual}  ·  {p?.Milliseconds:0.0} ms  ·  {(body?"已跟踪":"等待双肩")}";

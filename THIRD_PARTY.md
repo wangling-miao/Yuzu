@@ -18,9 +18,13 @@
 
 在对外提供程序、网络服务、商业部署或集成进另一个项目之前，请评估整个组合的 AGPL 源码提供、许可和通知义务。不能满足这些条件又要闭源使用时，先联系权利人确认企业授权，或更换为已单独取得相应许可的模型。本项目未购买也不会自动购买许可证。
 
-所有模型地址、大小上限和 SHA-256 见 [models.json](src/Yuzu.Core/models.json)。用户摄像头帧从不参与下载、测试或打包。
+所有模型地址、大小上限和 SHA-256 见 [模型清单](https://github.com/wangling-miao/anime-desktop-pet/blob/main/src/Yuzu.Core/models.json)。用户摄像头帧从不参与下载、测试或打包。
 
 ## 运行库
 
 - [OpenVINO](https://github.com/openvinotoolkit/openvino) 来自 Intel 发布的 openvino 2026.5.1 Windows x64 wheel，保留其 Apache 2.0 和随附的第三方声明。运行时直接使用原生动态库，不需要安装 Python。
 - [.NET](https://github.com/dotnet/runtime) 和 [WPF](https://github.com/dotnet/wpf) 使用 Microsoft 自包含发布运行库，保留其许可与第三方通知。Visual C++ 运行时依据 [Microsoft 可再发行文件说明](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) 处理。
+
+## 原创资源
+
+Mint 和 Orbit 是本工程独立创作的两个测试角色。它们由 tools/make_examples.py 的程序几何生成，没有使用第三方角色网格或贴图。生成的两份示例角色采用 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。此条仅适用于示例角色。应用图标来自本工程独立绘制的柑橘图案。用户通过本地文件选择器导入的其他模型均遵照其各自的授权。
