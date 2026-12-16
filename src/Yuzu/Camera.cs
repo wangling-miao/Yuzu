@@ -1,0 +1,113 @@
+using System.Runtime.InteropServices.WindowsRuntime;
+using Windows.Devices.Enumeration;
+using Windows.Graphics.Imaging;
+using Windows.Media.Capture;
+using Windows.Media.Capture.Frames;
+using Windows.Media.MediaProperties;
+
+namespace Yuzu;
+
+internal sealed class Camera : ICamera
+{
+    MediaCapture? capture;
+    MediaFrameReader? reader;
+    Action<VideoFrame>? receive;
+    Action<Exception>? failed;
+    int busy;
+    volatile bool closed;
+
+    public static async Task<CameraInfo[]> ListAsync()
+    {
+        var devices=await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture);
+        return devices.Where(d=>d.IsEnabled).Select(d=>new CameraInfo(d.Id,d.Name)).ToArray();
+    }
+
+    public async Task OpenAsync(string id, Action<VideoFrame> frame, Action<Exception> fault,
+                                CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        receive=frame;
+        failed=fault;
+        var c=capture=new MediaCapture();
+        c.Failed+=CaptureFailed;
+        // Called from the foreground STA so the system can display a consent prompt.
+        await c.InitializeAsync(new MediaCaptureInitializationSettings {
+            VideoDeviceId=id, StreamingCaptureMode=StreamingCaptureMode.Video,
+            MemoryPreference=MediaCaptureMemoryPreference.Cpu,
+            SharingMode=MediaCaptureSharingMode.SharedReadOnly
+        });
+        cancellation.ThrowIfCancellationRequested();
+        var source=c.FrameSources.Values
+            .Where(x=>x.Info.SourceKind==MediaFrameSourceKind.Color)
+            .OrderByDescending(x=>x.Info.MediaStreamType==MediaStreamType.VideoPreview)
+            .FirstOrDefault() ?? throw new InvalidOperationException("该设备没有彩色视频流。");
+        var format=source.CurrentFormat.VideoFormat;
+        var ratio=Math.Min(1, 960.0/Math.Max(format.Width,format.Height));
+        var output=new BitmapSize {
+            Width=(uint)Math.Max(2,(int)(format.Width*ratio)&~1),
+            Height=(uint)Math.Max(2,(int)(format.Height*ratio)&~1)
+        };
+        MediaFrameReader next;
+        try { next=await c.CreateFrameReaderAsync(source,MediaEncodingSubtypes.Bgra8,output); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or System.Runtime.InteropServices.COMException)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            // Some USB drivers cannot resize. Request their native size.
+            next=await c.CreateFrameReaderAsync(source,MediaEncodingSubtypes.Bgra8);
+        }
+        if (closed || cancellation.IsCancellationRequested)
+        {
+            next.Dispose();
+            throw new OperationCanceledException(cancellation);
+        }
+        reader=next;
+        next.AcquisitionMode=MediaFrameReaderAcquisitionMode.Realtime;
+        next.FrameArrived+=Arrived;
+        var status=await next.StartAsync();
+        if (status!=MediaFrameReaderStartStatus.Success)
+            throw new InvalidOperationException($"设备可能被占用或格式不支持 ({status})。");
+    }
+
+    void CaptureFailed(MediaCapture sender, MediaCaptureFailedEventArgs args)
+    {
+        if (!closed) failed?.Invoke(new System.Runtime.InteropServices.COMException(args.Message,unchecked((int)args.Code)));
+    }
+
+    void Arrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
+    {
+        if (closed || Interlocked.Exchange(ref busy,1)!=0) return;
+        try
+        {
+            using var reference=sender.TryAcquireLatestFrame();
+            using var bitmap=reference?.VideoMediaFrame?.SoftwareBitmap;
+            if (bitmap==null) return;
+            using var converted=bitmap.BitmapPixelFormat==BitmapPixelFormat.Bgra8 ? null
+                : SoftwareBitmap.Convert(bitmap,BitmapPixelFormat.Bgra8,BitmapAlphaMode.Ignore);
+            using var f=new VideoFrame(bitmap.PixelWidth,bitmap.PixelHeight,Environment.TickCount64);
+            (converted??bitmap).CopyToBuffer(f.Bytes.AsBuffer(0,f.ByteCount));
+            if (!closed) receive?.Invoke(f);
+        }
+        catch (Exception ex) { if (!closed) failed?.Invoke(ex); }
+        finally { Volatile.Write(ref busy,0); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (closed) return;
+        closed=true;
+        receive=null; failed=null;
+        var r=reader; reader=null;
+        var c=capture; capture=null;
+        try
+        {
+            if (c!=null) c.Failed-=CaptureFailed;
+            if (r!=null)
+            {
+                r.FrameArrived-=Arrived;
+                try { await r.StopAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)); }
+                catch (Exception) { /* Removing a USB camera invalidates the reader. */ }
+            }
+        }
+        finally { try { r?.Dispose(); } finally { c?.Dispose(); } }
+    }
+}
