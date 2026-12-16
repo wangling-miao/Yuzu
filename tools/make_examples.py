@@ -1,0 +1,299 @@
+"""Generate two original neutral test rigs from analytic meshes, no external assets.
+
+Mint uses a hierarchy of rigid pieces. Orbit uses glTF skeletal skinning. Both use
+position morph targets. Files are generated at build time outside version control.
+"""
+import argparse
+import json
+import zlib
+import math
+import struct
+from collections import defaultdict
+from pathlib import Path
+
+pi, cos, sin = math.pi, math.cos, math.sin
+
+
+def sub(a, b):
+    return tuple(x-y for x,y in zip(a,b))
+
+
+def linear(value):
+    value /= 255
+    return value/12.92 if value < .04045 else ((value+.055)/1.055)**2.4
+
+
+class Model:
+    def __init__(self, robot):
+        self.robot = robot
+        self.data = bytearray()
+        self.doc = {
+            "asset": {"version":"2.0", "generator":"Yuzu original example builder",
+                      "copyright":"Original Yuzu example • CC0-1.0"},
+            "scene":0, "scenes":[{"nodes":[0]}], "nodes":[], "meshes":[],
+            "materials":[], "bufferViews":[], "accessors":[]}
+        self.ids, self.origins, self.colors = {}, {}, {}
+        self.geometry = defaultdict(lambda: [[],[]])
+        self.targets = {}
+        self.node("Root",None,(0,0,0))
+        self.node("Head","Root",(0,-.69,.02))
+        for s, side in [(-1,"Right"),(1,"Left")]:
+            self.node(side+"Shoulder","Root",(.34*s,-1.04,0))
+            self.node(side+"UpperArm",side+"Shoulder",(.76*s,-1.07,.08))
+            self.node(side+"LowerArm",side+"UpperArm",(.83*s,-1.80,.12))
+            self.node(side+"Hand",side+"LowerArm",(.86*s,-2.48,.2))
+        self.bind_count = len(self.ids)
+
+    def node(self,name,parent,origin):
+        i = self.ids[name] = len(self.doc["nodes"])
+        self.origins[name] = origin
+        item = {"name":name,"translation":sub(origin,self.origins.get(parent,(0,0,0)))}
+        if self.robot and parent:
+            item["name"] = name.replace("Left","").replace("Right","").replace("LowerArm","forearm")
+            item["name"] += ".L" if name.startswith("Left") else ".R" if name.startswith("Right") else ""
+        self.doc["nodes"].append(item)
+        if parent:
+            self.doc["nodes"][self.ids[parent]].setdefault("children",[]).append(i)
+
+    def patch(self,bone,color,rows,cols,point):
+        vertices,indices = self.geometry[bone,color]
+        start = len(vertices)
+        for j in range(rows+1):
+            for k in range(cols):
+                vertices.append(point(j/rows,k*math.tau/cols))
+        for j in range(rows):
+            for k in range(cols):
+                a = start+j*cols+k
+                b = start+j*cols+(k+1)%cols
+                indices.extend([a,b,a+cols,a+cols,b,b+cols])
+
+    def oval(self,bone,color,centre,radii,angle=0,quality=0):
+        x,y,z = centre
+        w,h,d = radii
+        def point(t,a):
+            lat = (.5-t)*(pi-.001)
+            u,v = w*cos(lat)*cos(a),h*sin(lat)
+            return x+u*cos(angle)-v*sin(angle),y+u*sin(angle)+v*cos(angle),z+d*cos(lat)*sin(a)
+        n = quality or (16 if max(radii)>.48 else 10 if max(radii)>.1 else 7)
+        self.patch(bone,color,n,n*2,point)
+
+    def sweep(self,bone,color,controls,radius,depth=None,start=.7,end=.035):
+        def curve(t):
+            u = 1-t
+            return tuple(sum(q*w for q,w in zip(row,(u**3,3*u*u*t,3*u*t*t,t**3))) for row in zip(*controls))
+        def point(t,a):
+            x,y,z = curve(t)
+            dx,dy,_ = sub(curve(t+.001),curve(t-.001))
+            norm = max(.000001,math.hypot(dx,dy))
+            shape = (1-t)*start+t*end+(1-(start+end)/2)*sin(t*pi)
+            return (x-dy/norm*radius*shape*cos(a),y+dx/norm*radius*shape*cos(a),
+                    z+(depth or radius)*shape*sin(a))
+        self.patch(bone,color,13,12 if radius>.07 else 7,point)
+
+    def accessor(self,values,dim=3,kind=5126,bounds=False):
+        width = {"SCALAR":1,"VEC2":2,"VEC3":3,"VEC4":4,"MAT4":16}
+        while len(self.data)%4:
+            self.data.append(0)
+        start = len(self.data)
+        fmt = "<"+str(dim)+{5126:"f",5123:"H",5121:"B",5125:"I"}[kind]
+        for row in values:
+            self.data.extend(struct.pack(fmt,*((row,) if dim==1 else row)))
+        view = {"buffer":0,"byteOffset":start,"byteLength":len(self.data)-start}
+        a = {"bufferView":len(self.doc["bufferViews"]),"componentType":kind,"count":len(values),
+             "type":next(k for k,v in width.items() if v==dim)}
+        if bounds:
+            a.update(min=[min(col) for col in zip(*values)],max=[max(col) for col in zip(*values)])
+        self.doc["bufferViews"].append(view)
+        self.doc["accessors"].append(a)
+        return len(self.doc["accessors"])-1
+
+    def emissive_panel(self,attrs,vertices,material):
+        # Small procedural white swatch. Combining all three color factors on
+        # this mesh provides a deterministic test for the generic importer.
+        def block(kind,payload):
+            return struct.pack(">I",len(payload))+kind+payload+struct.pack(">I",zlib.crc32(kind+payload))
+        data=(b"\x89PNG\r\n\x1a\n"+block(b"IHDR",struct.pack(">IIBBBBB",2,2,8,6,0,0,0))+
+              block(b"IDAT",zlib.compress((b"\0"+b"\xf0\xff\xff\xff"*2)*2))+block(b"IEND",b""))
+        while len(self.data)%4:
+            self.data.append(0)
+        views=self.doc["bufferViews"]
+        self.doc["images"]=[{"bufferView":len(views),"mimeType":"image/png"}]
+        views.append({"buffer":0,"byteOffset":len(self.data),"byteLength":len(data)})
+        self.data.extend(data)
+        self.doc["textures"]=[{"source":0}]
+        self.doc["extensionsUsed"]=["KHR_materials_unlit"]
+        material["extensions"]={"KHR_materials_unlit":{}}
+        material["pbrMetallicRoughness"]["baseColorTexture"]={"index":0}
+        material["alphaMode"]="MASK"
+        material["alphaCutoff"]=.4
+        attrs["COLOR_0"]=self.accessor([(1,.85+.1*y,.96,1) for x,y,z in vertices],4)
+        attrs["TEXCOORD_0"]=self.accessor([(.5+.38*x,.5-.38*y) for x,y,z in vertices],2)
+
+    def save(self,path):
+        doc = self.doc
+        if self.robot:
+            matrices = []
+            for x,y,z in list(self.origins.values())[:self.bind_count]:
+                matrices.append([1,0,0,0,0,1,0,0,0,0,1,0,-x,-y,-z,1])
+            doc["skins"]=[{"joints":list(range(self.bind_count)),"inverseBindMatrices":self.accessor(matrices,16)}]
+        for bone in dict.fromkeys(b for b,c in self.geometry):
+            mesh = {"name":bone+" mesh","primitives":[]}
+            targets = self.targets.get(bone,{})
+            if targets:
+                mesh.update(weights=[0.0]*len(targets),extras={"targetNames":list(targets)})
+            for (b,color),(vertices,indices) in self.geometry.items():
+                if b!=bone:
+                    continue
+                if color not in self.colors:
+                    self.colors[color]=len(doc["materials"])
+                    tint=[linear(x) for x in bytes.fromhex(color)]+[1.0]
+                    doc["materials"].append({"name":color,"pbrMetallicRoughness":{
+                        "baseColorFactor":tint,"metallicFactor":0,"roughnessFactor":.9}})
+                local = vertices if self.robot else [sub(p,self.origins[bone]) for p in vertices]
+                attrs = {"POSITION":self.accessor(local,bounds=True)}
+                if self.robot:
+                    joint = self.ids[bone] if self.ids[bone]<self.bind_count else self.ids["Head"]
+                    attrs["JOINTS_0"]=self.accessor([(joint,0,0,0)]*len(local),4,5121)
+                    attrs["WEIGHTS_0"]=self.accessor([(1,0,0,0)]*len(local),4)
+                prim = {"attributes":attrs, "indices":self.accessor(indices,1,5123),
+                        "material":self.colors[color]}
+                if self.robot and color=="2A4B61":
+                    self.emissive_panel(attrs,vertices,doc["materials"][self.colors[color]])
+                if targets:
+                    prim["targets"]=[{"POSITION":self.accessor([fn(*p) for p in vertices],bounds=True)}
+                                     for fn in targets.values()]
+                mesh["primitives"].append(prim)
+            node=doc["nodes"][self.ids[bone]]
+            if self.robot:
+                node={"name":bone+" surface","skin":0}
+                doc["scenes"][0]["nodes"].append(len(doc["nodes"]))
+                doc["nodes"].append(node)
+            node["mesh"]=len(doc["meshes"])
+            doc["meshes"].append(mesh)
+        while len(self.data)%4:
+            self.data.append(0)
+        doc["buffers"]=[{"byteLength":len(self.data)}]
+        text=json.dumps(doc,separators=(",",":")).encode()
+        text+=b" "*(-len(text)%4)
+        with path.open("wb") as f:
+            f.write(struct.pack("<4sIIII",b"glTF",2,len(text)+len(self.data)+28,len(text),0x4E4F534A))
+            f.write(text)
+            f.write(struct.pack("<I4s",len(self.data),b"BIN\0"))
+            f.write(self.data)
+        print(path.name,path.stat().st_size,"bytes",len(doc["meshes"]),"meshes")
+
+
+def draw(robot,path):
+    m=Model(robot)
+    oval,sweep=m.oval,m.sweep
+    ink,peach,cream="432632","FFE0CD","FFF3D9"
+    teal,dark,hair,shine="36BEB0","164353","AC422C","F9955D"
+    amber="FFB63F"
+    h="Head"
+    oval("Root",dark,(0,-1.73,-.04),(.926,1.074,.49))
+    oval("Root","315471" if robot else teal,(0,-1.70,0),(.9,1.038,.492))
+    oval("Root",dark if robot else "D48A64",(0,-.95,.06),(.29,.503,.3))
+    oval("Root","FB7650",(0,-1.098,.085),(.868,.226,.533))
+    if robot:
+        oval(h,dark,(0,.03,-.045),(1.143,1.079,.855))
+        oval(h,"F8BA36",(0,.065,.014),(1.118,1.045,.863))
+        oval(h,"1B3749",(0,-.059,.318),(.991,.827,.612))
+        oval(h,"2A4B61",(0,-.053,.33),(.947,.785,.618))
+        oval(h,cream,(-.474,.581,.701),(.179,.029,.03),.444)
+        oval(h,dark,(0,1.17,-.061),(.043,.264,.043))
+        oval(h,"FF6147",(0,1.376,-.06),(.131,.131,.131))
+    else:
+        oval(h,ink,(0,.097,-.333),(1.087,1.13,.914))
+        oval(h,"702A26",(0,.105,-.299),(1.054,1.117,.92))
+        oval(h,"AB5746",(0,-.044,-.019),(.921,.995,.788))
+        oval(h,peach,(0,-.019,.017),(.919,.987,.811))
+        oval(h,hair,(0,.769,-.03),(.849,.492,.604))
+        oval(h,"F7AB93",(0,-.311,.781),(.033,.016,.016))
+    for s,side in [(-1,"Right"),(1,"Left")]:
+        upper,lower,palm=side+"UpperArm",side+"LowerArm",side+"Hand"
+        oval(upper,dark if robot else "247982",(.82*s,-1.44,.059),(.304,.604,.322),-.08*s)
+        oval(upper,amber if robot else teal,(.82*s,-1.43,.105),(.287,.583,.317),-.08*s)
+        oval(lower,"335672" if robot else "126F7A",(.85*s,-2.04,.148),(.287,.482,.305))
+        oval(lower,amber if robot else "2EB4AD",(.85*s,-2.053,.188),(.27,.458,.290))
+        oval(lower,cream,(.862*s,-2.317,.199),(.236,.079,.27))
+        oval(lower,dark,(.863*s,-2.412,.203),(.209,.104,.214))
+        oval(palm,cream if robot else peach,(s*.86,-2.657,.217),(.178,.228,.114))
+        for i in range(4):
+            t=i-1.5
+            oval(palm,cream if robot else peach,(s*(.86+t*.081),-2.91+abs(t)*.046,.22),
+                 (.046,.179-abs(t)*.029,.048),s*t*.193)
+        oval(palm,cream if robot else peach,(s*.689,-2.694,.251),(.074,.144,.064),-s*.774)
+        if robot:
+            oval(h,cream,(1.067*s,.024,.057),(.173,.387,.285))
+            oval(h,"D35337",(1.176*s,.021,.13),(.115,.266,.188))
+        else:
+            # Copper space buns, cropped bob and asymmetric fringe.
+            oval(h,ink,(.946*s,.723,-.193),(.463,.462,.441))
+            oval(h,hair,(.947*s,.742,-.164),(.438,.438,.442))
+            oval(h,"D85E3D",(.94*s,.829,-.109),(.365,.328,.408))
+            oval(h,shine,(.946*s,1.049,.217),(.131,.04,.036),-s*.37)
+            oval(h,teal,(.895*s,.494,.141),(.28,.101,.225),-s*.51)
+            oval(h,"FFB5A2",(.85*s,-.242,.108),(.149,.184,.173))
+            oval(h,amber,(.898*s,-.435,.168),(.068,.098,.079))
+            sweep(h,hair,[(.105*s,1.106,.372),(.817*s,1.016,.696),(1.187*s,.283,.317),
+                          (.865*s,-.621,.374)],.213,.175)
+            sweep(h,"D76136",[(.04*s,1.124,.297),(.764*s,1.087,.67),(.928*s,.547,.667),
+                              (.77*s,-.043,.641)],.196,.144)
+            sweep(h,shine,[(.49*s,.873,.691),(.592*s,.842,.723),(.713*s,.708,.741),
+                           (.766*s,.597,.745)],.036,.021,.2,.21)
+            sweep(h,"71342B",[(.182*s,.239,.808),(.322*s,.318,.76),(.477*s,.307,.692),
+                 (.55*s,.244,.668)],.025,.023)
+            oval(h,"FFB098",(s*.531,-.364,.614),(.153,.05,.028),-s*.08)
+            for i in range(-1,2):
+                oval(h,"DC755F",(s*.54+i*.048,-.362,.646),(.011,.022,.01),-.55)
+        eye="Ocular"+side
+        m.node(eye,h,(0,0,0))
+        m.targets[eye]={("blink."+side[0] if robot else "eyeBlink"+side):
+                        lambda x,y,z:(0,-.945*(y+.153),.025)}
+        if robot:
+            oval(eye,"80FCF0",(s*.362,-.106,.917),(.128,.192,.047))
+            oval(eye,cream,(s*.362-.033,-.053,.962),(.055,.066,.018))
+        else:
+            oval(eye,"FFFAF4",(s*.36,-.137,.756),(.245,.172,.07))
+            oval(eye,"15323F",(s*.346,-.139,.796),(.148,.174,.056))
+            oval(eye,"188F8F",(s*.346,-.156,.841),(.121,.141,.031))
+            oval(eye,"6AE7C3",(s*.346,-.224,.863),(.102,.066,.018))
+            oval(eye,"123849",(s*.346,-.1,.882),(.069,.113,.022))
+            oval(eye,"FFFFFF",(s*.346-.058,-.066,.908),(.047,.054,.018))
+            oval(eye,"FDFFF3",(s*.346+.062,-.209,.894),(.023,.022,.012))
+            sweep(eye,ink,[(.133*s,-.122,.816),(.204*s,.084,.887),(.513*s,.121,.851),(.623*s,-.081,.815)],.035,.026,.19,.64)
+            sweep(eye,ink,[(.502*s,-.001,.838),(.572*s,-.03,.838),(.627*s,-.024,.815),(.674*s,.027,.814)],.036,.029,.96,.02)
+            sweep(eye,ink,[(.61*s,-.053,.812),(.634*s,-.121,.814),(.59*s,-.184,.818),(.565*s,-.208,.811)],.026,.018,.85,.02)
+    if not robot:
+        sweep(h,"85302A",[(-.113,1.107,.34),(-.726,.942,.784),(-.613,.426,.828),(-.665,.023,.711)],.176,.109)
+        sweep(h,hair,[(-.141,1.141,.385),(-.524,.913,.846),(-.492,.535,.861),(-.64,.237,.837)],.209,.129)
+        sweep(h,"CC5335",[(-.07,1.129,.341),(.58,1.129,.733),(.532,.529,.751),(.8,.209,.663)],.189,.155)
+        sweep(h,hair,[(-.13,1.15,.417),(.385,1.051,.774),(.18,.497,.971),(.57,.354,.817)],.203,.121)
+        sweep(h,"82352B",[(-.197,1.092,.421),(-.432,.748,.976),(-.163,.316,.977),(.15,.109,.853)],.184,.145)
+        sweep(h,"DB633D",[(-.144,1.137,.455),(-.346,.762,.961),(-.129,.358,.978),(.197,.137,.884)],.188,.146)
+        sweep(h,shine,[(-.241,.83,.957),(-.267,.765,1.013),(-.278,.693,1.025),(-.255,.603,1.062)],.05,.024,.28,.3)
+        for i in range(2):
+            oval(h,"205865",(.654,.545-i*.134,.837),(.212,.054,.034),-.541)
+            oval(h,"65E8C9",(.65,.552-i*.134,.854),(.19,.04,.031),-.541)
+    lip="Voice"
+    m.node(lip,h,(0,0,0))
+    m.targets[lip]={
+        "aa" if robot else "jawOpen":lambda x,y,z:(0,4.29*(y+.528)-.016,0),
+        "happy" if robot else "mouthSmile":lambda x,y,z:(x*.48,.097*(abs(x)/.157)**1.55,0)}
+    z=.887 if robot else .754
+    oval(lip,"80FCF0" if robot else "793337",(0,-.528,z),(.152,.031,.019))
+    oval(lip,"CAFFFF" if robot else "F89491",(0,-.542,z+.016),(.093,.011,.013))
+    # Scarf and enamel hex badge.
+    oval("Root","E24832",(.308,-1.406,.485),(.133,.333,.075),.332)
+    oval("Root",amber,(0,-1.178,.609),(.132,.132,.045),quality=5)
+    oval("Root",cream,(0,-1.178,.65),(.075,.075,.023),quality=5)
+    m.save(path)
+
+
+if __name__=="__main__":
+    cli=argparse.ArgumentParser()
+    cli.add_argument("folder",type=Path)
+    args=cli.parse_args()
+    args.folder.mkdir(parents=True,exist_ok=True)
+    draw(False,args.folder/"Mint.glb")
+    draw(True,args.folder/"Orbit.glb")

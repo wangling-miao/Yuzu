@@ -3,7 +3,17 @@ using System.Numerics;
 namespace Yuzu.Core;
 
 public enum Expression { LeftBlink, RightBlink, Blink, Jaw, Smile }
-public sealed record Surface(Vector4 Tint, byte[]? Image, Vector2[]? UV);
+public sealed record Surface(Vector4 Tint, byte[]? Image, Vector2[]? UV, Vector4[]? Colors, bool Unlit, float AlphaCutoff)
+{
+    // glTF RGB factors and vertex colors are linear. Texture RGB is decoded
+    // from sRGB before multiplication. A negative cutoff represents BLEND.
+    public Vector4 Color(Vector4 texture, Vector4 vertex)
+    {
+        var value=Vector4.Clamp(Tint*texture*vertex,Vector4.Zero,Vector4.One);
+        if (AlphaCutoff>=0) value.W=value.W>=AlphaCutoff ? 1 : 0;
+        return value;
+    }
+}
 public sealed record Shape(Expression Channel, float Gain, Vector3[] Offsets);
 public sealed record Skin(int[] Joints, Matrix4x4[] InverseBind, int[] Indices, float[] Weights);
 public sealed record Part(int Node, Vector3[] Positions, int[] Triangles, Surface Surface, Shape[] Shapes, Skin? Skin);

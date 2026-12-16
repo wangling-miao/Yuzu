@@ -261,12 +261,28 @@ public sealed class Glb
     Surface Material(J primitive,J attrs,int count)
     {
         var tint=Vector4.One;
-        if (!primitive.TryGetProperty("material",out var m) ||
-            !root.GetProperty("materials")[m.GetInt32()].TryGetProperty("pbrMetallicRoughness",out var pbr))
-            return new(tint,null,null);
+        Vector4[]? colors=null;
+        if (attrs.TryGetProperty("COLOR_0",out var colorsIndex))
+        {
+            int index=colorsIndex.GetInt32();
+            int dim=Text(root.GetProperty("accessors")[index],"type")=="VEC3"?3:4;
+            var values=Access(index,dim,count);
+            colors=new Vector4[count];
+            for (int i=0;i<count;i++)
+                colors[i]=new(values[i*dim],values[i*dim+1],values[i*dim+2],dim==4?values[i*dim+3]:1);
+            if (colors.All(c=>c==colors[0])) { tint*=colors[0]; colors=null; }
+        }
+        if (!primitive.TryGetProperty("material",out var m)) return new(tint,null,null,colors,false,0);
+        var material=root.GetProperty("materials")[m.GetInt32()];
+        bool unlit=material.TryGetProperty("extensions",out var extensions) && extensions.TryGetProperty("KHR_materials_unlit",out _);
+        var cutoff=Text(material,"alphaMode") switch
+        {
+            "BLEND"=>-1f, "MASK"=>material.TryGetProperty("alphaCutoff",out var edge)?Real(edge):.5f, _=>0f
+        };
+        if (!material.TryGetProperty("pbrMetallicRoughness",out var pbr)) return new(tint,null,null,colors,unlit,cutoff);
         if (pbr.TryGetProperty("baseColorFactor",out var rgba))
-            tint=Vector4.Clamp(new(Vec3(rgba),Real(rgba[3])),Vector4.Zero,Vector4.One);
-        if (!pbr.TryGetProperty("baseColorTexture",out var tex)) return new(tint,null,null);
+            tint*=Vector4.Clamp(new(Vec3(rgba),Real(rgba[3])),Vector4.Zero,Vector4.One);
+        if (!pbr.TryGetProperty("baseColorTexture",out var tex)) return new(tint,null,null,colors,unlit,cutoff);
         Need(Number(tex,"texCoord")==0,"仅支持第一套 UV。");
         var texture=root.GetProperty("textures")[tex.GetProperty("index").GetInt32()];
         int source=texture.GetProperty("source").GetInt32();
@@ -281,7 +297,7 @@ public sealed class Glb
         var coords=Access(attrs.GetProperty("TEXCOORD_0").GetInt32(),2,count);
         var uv=new Vector2[count];
         for(int i=0;i<count;i++) uv[i]=new(coords[2*i],coords[2*i+1]);
-        return new(tint,data,uv);
+        return new(tint,data,uv,colors,unlit,cutoff);
     }
 
     Avatar Parse(string title)

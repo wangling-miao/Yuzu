@@ -7,7 +7,8 @@ public sealed record Preferences
     public int Version { get; init; } = 1;
     public bool Complete { get; init; }
     public string CameraId { get; init; } = "";
-    public bool Mirror { get; init; } = true;
+    public bool Mirror { get; init; }
+    public bool PreviewMirror { get; init; } = true;
     public Backend Face { get; init; } = Backend.CPU;
     public Backend Pose { get; init; } = Backend.CPU;
     public int FaceRate { get; init; } = 30;

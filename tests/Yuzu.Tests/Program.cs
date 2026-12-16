@@ -1,14 +1,234 @@
 using Yuzu.Core;
 using Yuzu.Tests;
+using System.Numerics;
+using System.Diagnostics;
+using System.Net;
+using System.Runtime.InteropServices;
 
-var models = args[0];
-Console.WriteLine(NativeProcessor.Probe());
-using var face = new NativeProcessor(Pipeline.Face,Backend.CPU,models);
-using var body = new NativeProcessor(Pipeline.Pose,Backend.CPU,Path.Combine(models,"yolo11n-pose.onnx"));
-foreach (var v in new[]{(0f,0f,0f,0f),(1f,0f,0f,0f),(1f,1f,1f,0f),(1f,0f,1f,.2f)})
+static void Require(bool ok,string message)
 {
-    using var f = Synthetic.Draw(v.Item1,v.Item2,v.Item3,v.Item4);
-    var a = face.Infer(f); var b = body.Infer(f);
-    Console.WriteLine($"F {a.Confidence:F3} ypr={a.Yaw:F2} {a.Pitch:F2} {a.Roll:F2} blink={a.BlinkLeft:F2}/{a.BlinkRight:F2} mouth={a.Jaw:F2} smile={a.Smile:F2}");
-    Console.WriteLine($"P {b.Confidence:F3} S={b.ShoulderL} E={b.ElbowL} W={b.WristL}");
+    if(!ok) throw new InvalidOperationException(message);
+}
+
+static Observation Face() => new() {
+    Present=1,Confidence=.97f,Nose=new(320,152,1),Yaw=17,Pitch=5,Roll=9,BlinkLeft=.94f };
+static Observation Pose() => new() {
+    Present=1,Confidence=.93f,Nose=new(321,153,1),
+    ShoulderL=new(420,285,1),ShoulderR=new(220,285,1),
+    ElbowL=new(530,285,1),ElbowR=new(199,384,1),
+    WristL=new(530,177,1),WristR=new(189,484,1) };
+static void CheckMotion()
+{
+    var zero=new Neutral();
+    var f=Face(); var p=Pose();
+    var a=Motion.Map(f,p,zero,false); var b=Motion.Map(f,p,zero,true);
+    Require(a.RightEye==1 && a.LeftEye==0 && a.Right.Upper==90 && Math.Abs(a.Right.Lower)==180,"anatomical side");
+    Require(a.Reflect()==b && b.LeftEye==1 && b.RightEye==0 && b.Yaw==-17 && b.Pitch==5 && b.Roll==-9,"one reflection");
+    var bad=p; bad.WristL=new(10,20,.01f);
+    var one=Motion.Map(f,bad,zero,false);
+    Require(one.Right.Upper==90 && one.Right.Lower<90,"unreliable wrist");
+    bad.ElbowL=default;
+    Require(Motion.Map(f,bad,zero,false).Right.Upper==12,"missing elbow");
+    bad.Nose=new(70,180,1);
+    Require(Motion.Map(f,bad,zero,false).Right==Arm.Rest(1),"different people");
+    p.ShoulderL=new(420,237,1);
+    Require(Motion.Map(f,p,zero,false).Right.Lift>.2f,"left shoulder");
+    var sm=new Smoother();
+    var prior=sm.At(5,new(f,5),new(p,5),zero,true);
+    Require(prior.LeftEye>.3f,"blink onset");
+    for(long t=20;t<=1950;t+=16) prior=sm.At(t,new(f,5),new(p,5),zero,true);
+    Require(Math.Abs(prior.Yaw)<.01 && prior.LeftEye<.01 && Math.Abs(prior.Left.Upper+12)<.01,"stale input neutral");
+    var calibration=new Calibration();
+    f.BlinkLeft=0;
+    Require(calibration.Add(null,null,0)==null,"calibration without data");
+    Neutral? result=null;
+    for(int i=0;i<10;i++)
+    {
+        long t=i*80;
+        var neutralPose=Pose(); neutralPose.ElbowL=new(441,384,1);
+        result=calibration.Add(new(f,t),new(neutralPose,t),t);
+        Require(calibration.Add(new(f,t),new(neutralPose,t),t)==null,"duplicate frame rejected");
+    }
+    Require(result is { Valid:true,ElbowsCalibrated:true } && result.Yaw==17,"calibrate from samples");
+    Console.WriteLine("PASS mirrored mapping, angle limits, occlusion, wrong person rejection, calibration, stale input");
+}
+
+static void CheckAvatar(string file,bool skin)
+{
+    var model=Glb.Load(file);
+    Require(model.IndependentBlink && model.HasSmile && model.Parts.Any(p=>(p.Skin!=null)==skin),"asset channels");
+    if(skin)
+    {
+        var panel=model.Parts.Single(p=>p.Surface.Colors!=null).Surface;
+        Require(panel.Unlit && panel.Image is { Length:>0 } && panel.UV!=null,"unlit textured test panel");
+        var tex=new Vector4(.5f,.8f,.7f,1);
+        var vertex=panel.Colors![0];
+        var actual=panel.Color(tex,vertex);
+        Require(Vector4.Distance(actual,panel.Tint*tex*vertex)<1e-6,"linear RGB product");
+        Require(panel.Color(tex with {W=.1f},vertex).W==0,"alpha mask");
+    }
+    var parts=new[]{
+        model.Parts.First(p=>p.Shapes.Any(s=>s.Channel==Expression.LeftBlink)),
+        model.Parts.First(p=>p.Shapes.Any(s=>s.Channel==Expression.RightBlink)),
+        model.Parts.First(p=>p.Shapes.Any(s=>s.Channel==Expression.Jaw)) };
+    static float Height(Vector3[] points)=>points.Max(p=>p.Y)-points.Min(p=>p.Y);
+    model.Apply(Rig.Neutral);
+    var initial=parts.Select(p=>Height(model.Vertices(p))).ToArray();
+    var left=model.JointPosition("leftHand"); var right=model.JointPosition("rightHand");
+    foreach(bool mirror in new[]{false,true})
+    {
+        var f=Face(); f.Yaw=f.Pitch=f.Roll=0; f.Jaw=.7f;
+        var rig=Motion.Map(f,Pose(),new(),mirror);
+        model.Apply(rig);
+        var current=parts.Select(p=>Height(model.Vertices(p))).ToArray();
+        int closed=mirror?1:0;
+        Require(current[closed]<initial[closed]*.1 && Math.Abs(current[1-closed]-initial[1-closed])<.001,"unilateral blink");
+        Require(current[2]>initial[2]*3,"jaw morph");
+        var dl=Vector3.Distance(left,model.JointPosition("leftHand"));
+        var dr=Vector3.Distance(right,model.JointPosition("rightHand"));
+        Require((mirror?dr:dl)>1 && (mirror?dl:dr)<.04,$"one elbow flexed, opposite hand neutral {dl} / {dr}");
+        Console.WriteLine($"PASS {model.Title} {(skin?"skinned":"rigid")} mirror={mirror} blink={(mirror?"right":"left")} hand displacement L={dl:F3} R={dr:F3}");
+    }
+}
+static void CheckCpu(string models)
+{
+    Console.WriteLine(NativeProcessor.Probe());
+    using var face = new NativeProcessor(Pipeline.Face,Backend.CPU,models);
+    using var body = new NativeProcessor(Pipeline.Pose,Backend.CPU,Path.Combine(models,ModelStore.PoseName));
+    Require(face.Actual.StartsWith("CPU") && body.Actual.StartsWith("CPU"),"execution device");
+    using var neutral=Synthetic.Draw();
+    using var raised=Synthetic.Draw(1,1,1);
+    using var tilt=Synthetic.Draw(1,0,1,.2f);
+    var a=face.Infer(neutral); var b=face.Infer(raised); var c=face.Infer(tilt);
+    var p=body.Infer(raised);
+    Console.WriteLine($"CPU synthetic face={a.Confidence:F3} blink={a.BlinkLeft:F2}->{b.BlinkLeft:F2}/{b.BlinkRight:F2} jaw={a.Jaw:F2}->{b.Jaw:F2} roll={a.Roll:F2}->{c.Roll:F2}");
+    Console.WriteLine($"CPU synthetic pose={p.Confidence:F3} shoulder={p.ShoulderL.Score:F2} elbow={p.ElbowL.Score:F2} wrist={p.WristL.Score:F2}");
+    Require(a.Seen && b.Seen && c.Seen && p.Seen,"synthetic subject detected");
+    Require(b.BlinkLeft>a.BlinkLeft+.18 && b.BlinkRight>a.BlinkRight+.18 && b.Jaw>a.Jaw+.16,"synthetic blink and jaw");
+    Require(c.Roll-a.Roll>6 && Motion.Paired(b,p),"synthetic roll and pairing");
+    Require(p.WristL.Visible && p.ElbowL.Visible && p.WristL.Y<p.ElbowL.Y-35,"raised arm detected");
+    var driven=Motion.Map(b,p,new(),false);
+    Require(driven.Right.Upper>55 && driven.Right.Lower>120 && driven.Jaw>.2,"pixel to rig");
+    using var blank=new VideoFrame(640,480,Environment.TickCount64);
+    blank.Bytes.AsSpan().Fill(127);
+    Require(!face.Infer(blank).Seen && !body.Infer(blank).Seen,"no false detection on blank");
+    Console.WriteLine("PASS actual C# ABI -> C++ -> four CPU networks -> rig -> tracking loss");
+}
+
+static async Task CheckSession()
+{
+    var fake=new FakeCamera();
+    var s=new CaptureSession(fake) { ShowPreview=true };
+    await s.OpenAsync("usb-A");
+    using (var seen=s.TakePreview()) Require(seen?.Width==64,"preview delivered");
+    await s.EnableAsync(new Preferences { Face=Backend.NPU },(kind,device)=>
+        device==Backend.NPU ? throw new InvalidOperationException("driver unavailable") : new FakeProcessor(false));
+    Require(!s.FaceState.Ready && s.FaceState.Error!.Contains("NPU") && s.PoseState.Actual=="CPU","independent failure, no fallback");
+    await s.EnableAsync(new(),(kind,device)=>new FakeProcessor(kind==Pipeline.Face));
+    fake.Send(100);
+    await Until(()=>s.FaceState.Error!=null && s.Pose!=null);
+    Require(s.PoseState.Ready && s.FaceState.Error!.Contains("bad driver"),"runtime fault isolated");
+    Require(s.Problem(3400)!=null,"stalled camera");
+    fake.Drop();
+    Require(s.Problem(110)!=null,"unplug detected");
+    await s.DisposeAsync(); await s.DisposeAsync();
+    Require(fake.Released==1,"idempotent release");
+    fake.Send(700);
+    Require(s.TakePreview()==null,"late callback ignored");
+    await using var recovered=new CaptureSession(new FakeCamera());
+    await recovered.OpenAsync("usb-B");
+    await recovered.EnableAsync(new(),(_,_)=>new FakeProcessor(false));
+    Require(recovered.BothReady && recovered.Problem(100)==null,"manual CPU restart and camera switch");
+    foreach (Exception e in new Exception[]{new UnauthorizedAccessException(),new COMException("busy",unchecked((int)0x80070020)),new IOException("no device")})
+    {
+        var camera=new FakeCamera(e);
+        await using var failed=new CaptureSession(camera);
+        bool rejected=false;
+        try { await failed.OpenAsync("missing"); }
+        catch(Exception error) { rejected=CameraErrors.Describe(error).Contains(e switch {
+            UnauthorizedAccessException=>"权限",COMException=>"占用",_=>"不可用" }); }
+        Require(rejected,"actionable camera failure");
+    }
+    Console.WriteLine("PASS camera permission/busy/absent, stall, hot unplug, switch, driver fault, explicit CPU retry, release");
+}
+
+static async Task Until(Func<bool> condition)
+{
+    var timer=Stopwatch.StartNew();
+    while(!condition() && timer.ElapsedMilliseconds<3000) await Task.Delay(15);
+    Require(condition(),"timed out");
+}
+
+static async Task CheckInstall(string models,string temp)
+{
+    var file=Path.Combine(temp,"settings.json");
+    Require(!Preferences.Load(file).Usable,"first launch");
+    var config=new Preferences { Complete=true,CameraId="usb-A",Face=Backend.NPU,StartTracking=false };
+    config.Save(file);
+    Require(Preferences.Load(file)==config,"success persists");
+    File.WriteAllText(file,"{");
+    Require(!Preferences.Load(file).Complete,"broken preferences restart");
+    using var http=new HttpClient(new TestTransport(Path.Combine(models,ModelStore.PoseName)));
+    var store=new ModelStore(models,temp,http);
+    Require(!store.Inspect().Ready,"pose absent before opt-in");
+    for (int step=0;step<3;step++)
+    {
+        try { await store.DownloadAsync(ModelStore.Pose,null,default); }
+        catch(Exception e) when (e is HttpRequestException or InvalidDataException)
+        {
+            Require(step<2 && !store.Inspect().Ready,"bad download not installed");
+        }
+    }
+    Require(store.Inspect().Ready,"download retry");
+    File.WriteAllText(Path.Combine(temp,ModelStore.PoseName),"tampered");
+    Require(!store.Inspect().Ready,"integrity on restart");
+    Console.WriteLine("PASS first run, restart, HTTP failure, digest failure, retry, tamper detection");
+}
+
+Require(args.Length==2,"usage: Yuzu.Tests MODEL_DIR CHARACTER_DIR");
+string tmp=Directory.CreateTempSubdirectory("yuzu-test-").FullName;
+try
+{
+    CheckMotion();
+    CheckAvatar(Path.Combine(args[1],"Mint.glb"),false);
+    CheckAvatar(Path.Combine(args[1],"Orbit.glb"),true);
+    await CheckSession();
+    await CheckInstall(args[0],tmp);
+    CheckCpu(args[0]);
+}
+finally { Directory.Delete(tmp,true); }
+
+sealed class TestTransport(string file):HttpMessageHandler
+{
+    int calls;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage message,CancellationToken token)
+    {
+        ++calls;
+        return Task.FromResult(new HttpResponseMessage(calls==1?HttpStatusCode.BadGateway:HttpStatusCode.OK) {
+            RequestMessage=message,Content=new ByteArrayContent(calls==3?File.ReadAllBytes(file):new byte[]{3,2,1}) });
+    }
+}
+sealed class FakeProcessor(bool fail) : IProcessor
+{
+    public string Actual=>"CPU";
+    public Observation Infer(VideoFrame frame)=>fail?throw new InvalidOperationException("bad driver"):default;
+    public void Dispose() { }
+}
+sealed class FakeCamera(Exception? error=null) : ICamera
+{
+    Action<VideoFrame>? callback;
+    Action<Exception>? fault;
+    public int Released {get;private set;}
+    public Task OpenAsync(string id,Action<VideoFrame> frame,Action<Exception> fail,CancellationToken token)
+    {
+        if (error!=null) throw error;
+        callback=frame;fault=fail;Send(0);return Task.CompletedTask;
+    }
+    public void Send(long time)
+    {
+        using var f=new VideoFrame(64,48,time);
+        callback?.Invoke(f);
+    }
+    public void Drop()=>fault?.Invoke(new IOException("unplugged"));
+    public ValueTask DisposeAsync() { Released++;return ValueTask.CompletedTask; }
 }

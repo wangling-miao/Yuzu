@@ -10,6 +10,7 @@ dist/
 *.pt
 *.task
 *.vrm
+*.glb
 *.mp4
 *.avi
 *.webm

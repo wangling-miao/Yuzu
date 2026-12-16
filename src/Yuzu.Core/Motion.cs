@@ -62,12 +62,12 @@ public static class Motion
         float foreLength=elbow.Distance(wrist)/span;
         // A nearly end-on limb can point in either depth direction. Limit the
         // visual hint to a small forward move. Never infer a backwards elbow.
-        float reach=Math.Clamp((.54f-upperLength)*1.35f,0,.38f);
+        float reach=Math.Clamp((.42f-upperLength)*1.55f,0,.38f);
         if (wrist.Visible && foreLength is >= .09f and <= 1.28f)
         {
             float bend=MathF.IEEERemainder(Angle(elbow,wrist)-arm,360);
             lower=upper+Clamp(bend,145);
-            reach+=Math.Clamp((.47f-foreLength)*.8f,0,.22f);
+            reach+=Math.Clamp((.38f-foreLength)*.95f,0,.22f);
         }
         return new(lift,upper,lower,reach);
     }
