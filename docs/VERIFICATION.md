@@ -37,7 +37,7 @@ Windows 构建是否通过，请按上方说明检查目标提交。这里分别
 
 ### 0.5.0 的连续回放
 
-锁定随包的口部模型后，在同一台 Linux x64 云端机器上用 OpenVINO CPU 和程序生成的 640 × 342 画面复测。三路共运行七个模型。画面从同一个合成相机输入，启用 21 点手部、口部和 YOLO11n-Pose。
+锁定随包的口部模型后、增加三帧舌尖复核前，在同一台 Linux x64 云端机器上用 OpenVINO CPU 和程序生成的 640 × 342 画面复测。三路共运行七个模型。画面从同一个合成相机输入，启用 21 点手部、口部和 YOLO11n-Pose。
 
 连续运行 600.04 秒，共送入 16,647 帧。静止、举手、放低、托腮、遮脸、跨中线、收手和双手八个阶段各完成 50 次。每个阶段长 1.5 秒，动作在前 0.6 秒中变化。单手动作阶段开始 360 毫秒后检查另一侧权重是否超过 0.14，未观察到跳侧。每分钟抽查的进程常驻内存为 319 至 376 MiB。
 
@@ -70,6 +70,8 @@ Windows 构建是否通过，请按上方说明检查目标提交。这里分别
 | [食指](https://commons.wikimedia.org/wiki/File:Index_finger_%3D_to_attention.JPG)，Pogrebnoj-Alexandroff，CC BY-SA 3.0 | 食指中间关节弯曲约 2.5°，另外三指达到 108° 限位。翻转后食指约 5.6° |
 | [握拳](https://commons.wikimedia.org/wiki/File:Closed_fist.jpg)，Cedar Tree，CC BY-SA 4.0 | 除拇指外四个中间关节达到弯曲限位。另一张[握拳图](https://commons.wikimedia.org/wiki/File:Fist_picture.jpg)有手指互挡，出现捏合误判 |
 | [OK 手势](https://commons.wikimedia.org/wiki/File:OK_Hand_Gesture.jpg)，faceofwiki，CC0 | 捏合权重 0.88，翻转后 0.96。[手部缺失的近裁图](https://commons.wikimedia.org/wiki/File:Pinch.jpg)无检测 |
+
+用表中的手心手背和 OK 手势两张图片做本地复测。每张图按长边 494 像素居中放在 640 × 640 画面中，平面旋转 −45°、−22°、0°、22°、45°，各测原图和水平反射。按跟踪权重高于 0.5、两只手法向 Z 分量分别低于 −0.5 和高于 0.5 判断正反面分开。原亮度、42% 亮度和长边缩至 264 像素分别有 10、10、9 个输入通过。OK 手势捏合量大于 0.65 的输入分别为 7、10、10 个。在高度 232 至 348 像素之间用灰色带遮挡时，两项均为 0。所有输入都来自两张照片，未测连续的真实翻掌。
 
 ### 姿态模型与设备
 
