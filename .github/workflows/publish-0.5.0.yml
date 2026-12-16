@@ -1,0 +1,143 @@
+name: Publish verified Yuzu 0.5.0
+on:
+  push:
+    branches: [dev/tongue-tracking]
+    paths: [.github/workflows/publish-0.5.0.yml]
+permissions: {}
+jobs:
+  publish:
+    if: >-
+      github.repository_id == '1498957608' && github.actor_id == '189348848' &&
+      github.event.before == '6d0607c71b8ade899159c41531a1949b11940552' && github.run_attempt == 1 &&
+      github.event.head_commit.message == 'Publish the verified Yuzu 0.5.0 release once'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Verify exact main artifacts, stage a draft, verify uploads and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          spec={"sha":"6d0607c71b8ade899159c41531a1949b11940552","run":49901673984,"attempt":1,"model":"7bc72b7b6ce889436f5c24215faf4f9ebe3debd403ba4cab28c2e487fe0af0a8","manifest":"bf30181577e86136ef7973beeeb14945968be2eeeab40292dc629a11ac0e2fde","assets":{"Yuzu-Setup-0.5.0-win-x64.exe":{"id":17048385454,"digest":"sha256:f74dd300eb0ceb8654f2b9667ddbe2242c154e6a0521e678b8b5e49437c3ef31","size_in_bytes":161017019},"Yuzu-win-x64.zip":{"id":17047434474,"digest":"sha256:89fffc14bebd6c8603846a3b29b7d087bb2e9b1538f5f99919d5bd9b9a47dacc","size_in_bytes":168018459},"SHA256SUMS.txt":{"id":17046204940,"digest":"sha256:bc49e7b88bc5e29dac3e56ac3b963186df402a1841a1eb945bdc38468b5db7d7","size_in_bytes":180}}}
+          notes="Yuzu 0.5.0 适用于 x64 Windows 10 2004 及以上版本，建议使用 Windows 11。\n\n## 下载与升级\n\n- 双击 `Yuzu-Setup-0.5.0-win-x64.exe` 安装到当前用户。升级前请先退出旧版。安装会保留设置、模型缓存和外部角色路径。\n- 便携版请将 `Yuzu-win-x64.zip` 完整解压到新目录，再打开 `Yuzu.exe`。\n- **安装程序和应用未签名**，Windows 可能提示未知发布者。请核对本页的 `SHA256SUMS.txt`。可以用 PowerShell 的 `Get-FileHash` 检查下载文件。\n\n## 试试这些动作\n\n- 让手腕和五指一起入镜，试试伸食指、捏合、握拳，再慢慢从掌心翻到手背。21 点模型会持续估计手指弯曲和手腕旋转。侧手、交叉和遮挡时可能跟丢或判错，缺少指骨的角色仍可跟随手腕。\n- 在托盘或“跟踪设置”点“重新校准”。放松下巴，自然闭嘴，再试着轻声说话。小幅开口的响应可单独调节。\n- 用 Mint 或 Orbit 试试伸舌、移动舌尖和收回。**舌部跟踪仍在试验**，依赖摄像头看得见的部分。正面与向下容易混淆，说话时也可能误触。可在“跟踪设置”关闭舌部，其他口型继续工作。\n\n## 设备与模型\n\n首次设置会逐项试跑可用的 NPU。自动模式会把无法运行的模型交给 CPU，设备详情会标出各自的执行位置。右键“计算设备”可单独切换面部、上半身或手部。手动切换失败时保留原设置。可以分别指定掌检测和手指的设备。\n\n上半身可选 YOLO11n、s、m，建议先用 n。程序不附带 YOLO 姿态权重。启用时先确认许可，再下载或导入所选的 Ultralytics 官方模型。可选的 AMD 组件也需单独同意。跟踪使用本地摄像头，不录制、不上传画面，不使用麦克风。托盘“检查更新”只在点击时访问 GitHub，由你手动下载安装。\n\n## 验证与许可\n\n[Windows x64 构建与验收](https://github.com/wangling-miao/Yuzu/actions/runs/49901673984)使用真实 CPU 推理、模拟故障和合成摄像头。另做公开许可的真人口部裁剪和静态手部图片检验。**AMD Ryzen AI NPU 尚未经实机测试，建议先使用 CPU。** 本版没有 Intel NPU 或用户实体摄像头的实测结果。\n\n[使用指南](https://github.com/wangling-miao/Yuzu/blob/6d0607c71b8ade899159c41531a1949b11940552/docs/START.md) · [角色规范](https://github.com/wangling-miao/Yuzu/blob/6d0607c71b8ade899159c41531a1949b11940552/docs/AVATAR.md) · [舌部模型与数据](https://github.com/wangling-miao/Yuzu/blob/6d0607c71b8ade899159c41531a1949b11940552/docs/TONGUE.md) · [详细验证记录](https://github.com/wangling-miao/Yuzu/blob/6d0607c71b8ade899159c41531a1949b11940552/docs/VERIFICATION.md)\n\n[对应源码与构建脚本](https://github.com/wangling-miao/Yuzu/tree/6d0607c71b8ade899159c41531a1949b11940552)按 AGPL-3.0-only 提供。Mint 和 Orbit 采用 CC0 1.0。依赖、第三方模型与可选下载各自适用[许可和说明](https://github.com/wangling-miao/Yuzu/blob/6d0607c71b8ade899159c41531a1949b11940552/THIRD_PARTY.md)。"
+          import hashlib,json,os,re,subprocess,zipfile
+          from pathlib import Path
+          
+          repo="wangling-miao/Yuzu"
+          tag="v0.5.0"
+          sha=spec["sha"]
+          prefix="repos/"+repo
+          exe="Yuzu-Setup-0.5.0-win-x64.exe"
+          zipname="Yuzu-win-x64.zip"
+          sums="SHA256SUMS.txt"
+          names={exe,zipname,sums}
+          expected=spec["assets"]
+          def check(ok,why):
+              if not ok:
+                  raise RuntimeError(why)
+          def sha256(data):
+              return hashlib.sha256(data).hexdigest()
+          def request(path,method="GET",body=None):
+              args=["gh","api","--method",method,prefix+path]
+              if body is not None:
+                  args.extend(["--input","-"])
+              r=subprocess.run(args,input=None if body is None else json.dumps(body).encode(),stdout=subprocess.PIPE,check=True)
+              return json.loads(r.stdout)
+          def ref(branch):
+              item=request("/git/ref/"+branch)["object"]
+              check(item["type"]=="commit","Unexpected reference type")
+              return item["sha"]
+          def clear():
+              check(ref("heads/main")==sha,"Main changed")
+              check(ref("tags/v0.4.2")=="680644b0a2f603d9966c6a1014e1ae9d97f143ec","Older tag changed")
+              check(request("/releases/latest")["id"]==484957982,"Unexpected latest release")
+              check(not any(v["ref"]=="refs/tags/"+tag for v in request("/git/matching-refs/tags/"+tag)),"Tag exists")
+              existing=request("/releases?per_page=100")
+              check(len(existing)<100 and all(r["tag_name"]!=tag for r in existing),"Existing release or draft")
+          def parse(data):
+              records={}
+              for line in data.decode("utf-8-sig").splitlines():
+                  match=re.fullmatch(r"([a-f0-9]{64})  (.+)",line)
+                  check(match,"Unrecognized hash record")
+                  name=match[2].replace(chr(92),"/")
+                  check(name not in records and not name.startswith("/") and ".." not in name.split("/"),"Invalid file name")
+                  records[name]=match[1]
+              return records
+          def assets(r):
+              check(r["tag_name"]==tag and not r["prerelease"] and r["target_commitish"]==sha,"Wrong target")
+              check(len(r["assets"])==3 and {a["name"] for a in r["assets"]}==names,"Wrong asset set")
+              for a in r["assets"]:
+                  pin=expected[a["name"]]
+                  check(a["state"]=="uploaded" and a["size"]==pin["size_in_bytes"] and a["digest"]==pin["digest"],"Incorrect upload")
+          def valid(path,pin):
+              with path.open("rb") as f:
+                  return path.stat().st_size==pin["size_in_bytes"] and "sha256:"+hashlib.file_digest(f,"sha256").hexdigest()==pin["digest"]
+          def download(name,pin):
+              path=Path(name)
+              with path.open("xb") as dst:
+                  subprocess.run(["gh","api",prefix+"/actions/artifacts/"+str(pin["id"])+"/zip"],stdout=dst,check=True)
+              # The upload-artifact archive:false response may be an individual
+              # file or a single-file ZIP. Neither form is trusted without a hash.
+              if not valid(path,pin):
+                  with zipfile.ZipFile(path) as z:
+                      check(z.namelist()==[name] and z.getinfo(name).file_size==pin["size_in_bytes"],"Unexpected artifact container")
+                      raw=z.read(name)
+                  check("sha256:"+sha256(raw)==pin["digest"],"Invalid wrapped file")
+                  path.write_bytes(raw)
+              check(valid(path,pin),"Artifact digest mismatch")
+              print(name,pin["digest"],flush=True)
+          def verify():
+              check(set(expected)==names and re.fullmatch("[a-f0-9]{40}",sha),"Invalid pins")
+              run="/actions/runs/"+str(spec["run"])
+              r=request(run)
+              check(r["head_sha"]==sha and r["head_branch"]=="main" and r["run_attempt"]==spec["attempt"] and
+                    r["status"]=="completed" and r["conclusion"]=="success" and r["path"]==".github/workflows/windows.yml" and
+                    r["head_repository"]["id"]==1498957608 and r["event"]=="push","Not the accepted main run")
+              art=request(run+"/artifacts")["artifacts"]
+              for name,pin in expected.items():
+                  a=[a for a in art if a["name"]==name]
+                  check(len(a)==1 and not a[0]["expired"] and all(a[0][k]==pin[k] for k in ("id","size_in_bytes","digest")),"Artifact changed")
+                  download(name,pin)
+              check(parse(Path(sums).read_bytes())=={n:expected[n]["digest"][7:] for n in [exe,zipname]},"Release hashes differ")
+              with Path(exe).open("rb") as f:
+                  check(f.read(2)==b"MZ","No Windows installer")
+              with zipfile.ZipFile(zipname) as z:
+                  files=set(z.namelist())
+                  check(len(z.infolist())==len({n.casefold() for n in files}) and sum(i.file_size for i in z.infolist())<600_000_000,"Unsafe ZIP")
+                  check({"LICENSE","NOTICE","docs/CC0-1.0.txt","Yuzu.exe","Yuzu.dll",sums}<=files,"Missing program or notices")
+                  check({n for n in files if n.lower().endswith((".glb",".gltf",".vrm",".blend")) or n.startswith("Characters/")}==
+                        {"Characters/Mint.glb","Characters/Orbit.glb"},"Unexpected characters")
+                  check(not any("yolo" in n.lower() or n.lower().endswith((".pt",".task",".onnx.data",".mp4",".jpg")) for n in files),"Unexpected weights or media")
+                  manifest=z.read(sums)
+                  check(sha256(manifest)==spec["manifest"],"CI manifest changed")
+                  rows=parse(manifest)
+                  check(set(rows)==files-{sums} and rows["models/tongue-v1.onnx"]==spec["model"],"Missing graph or package files")
+                  for name,digest in rows.items():
+                      with z.open(name) as f:
+                          check(hashlib.file_digest(f,"sha256").hexdigest()==digest,"Package file digest mismatch")
+              print("Verified accepted main, model, characters, notices and every file",flush=True)
+          def publish():
+              clear()
+              verify()
+              clear()
+              r=request("/releases","POST",dict(tag_name=tag,target_commitish=sha,name="Yuzu 0.5.0 · 手指、翻掌与舌部跟踪",body=notes,draft=True,prerelease=False))
+              check(r["draft"] and r["tag_name"]==tag and r["target_commitish"]==sha and not r["assets"],"Unexpected draft")
+              identifier=int(r["id"])
+              print("Verified draft ID",identifier,flush=True)
+              subprocess.run(["gh","release","upload",tag,exe,zipname,sums,"--repo",repo],check=True)
+              route="/releases/"+str(identifier)
+              r=request(route)
+              check(r["draft"] and r["id"]==identifier and ref("heads/main")==sha,"Draft changed")
+              assets(r)
+              check(not any(v["ref"]=="refs/tags/"+tag for v in request("/git/matching-refs/tags/"+tag)),"Tag appeared")
+              r=request(route,"PATCH",{"draft":False,"make_latest":"true"})
+              assets(r)
+              check(not r["draft"] and r["id"]==identifier and ref("tags/"+tag)==sha,"Unexpected release reference")
+              print("Published",r["html_url"],flush=True)
+          publish()
+          PY
