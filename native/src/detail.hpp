@@ -111,6 +111,42 @@ inline yz_tongue tongue_prediction(const float* v,const Square& roi) {
     return {unit(visible/sum),unit(v[8]),v[9]/d,v[10]/d,root.x,root.y,tip.x,tip.y};
 }
 
+// A visibility veto for the full face path. Use the inner lip contour
+// only to reject incompatible projections. A mouth opening, no matter
+// how large, can never create a tongue or supply its length or direction.
+inline yz_tongue visible_projection(const std::array<V3,478>& p,yz_tongue t) {
+    if(!(t.score>0)) return {};
+    const auto line=p[291]-p[61];
+    const float span=std::hypot(line.x,line.y);
+    if(!(span>20)) return {};
+    const float dx=line.x/span, dy=line.y/span;
+    const auto normal=[&](V3 v) { return v.y*dx-v.x*dy; };
+    const float centre=std::abs(normal(p[14]-p[13]));
+    const float left=std::abs(normal(p[317]-p[312]));
+    const float right=std::abs(normal(p[87]-p[82]));
+    if(!std::isfinite(centre+left+right)) return {};
+    // A visible blade can push just one side apart. All three sites must
+    // agree on a seal. An occluded lip can collapse to a line in
+    // projection even when the landmarks are still separated in depth.
+    // Suppress only when these two tests agree that the gap is small.
+    const auto distance=[](V3 d) { return std::hypot(d.x,d.y,d.z); };
+    const float gap=std::max({distance(p[14]-p[13]),distance(p[317]-p[312]),distance(p[87]-p[82])});
+    if(!std::isfinite(gap) || (std::max({centre,left,right})<.035f*span && gap<.055f*span)) return {};
+    // With a clear aperture, a prediction deep inside the oral cavity may
+    // be tongue behind the teeth during speech. Require only a small,
+    // conservative central region. Keep a tip at either lip or corner.
+    // A blade spanning much of the mouth can cross the centre while
+    // moving from one edge to the other. Never erase that trajectory.
+    const float length=std::hypot(t.tip_x-t.root_x,t.tip_y-t.root_y);
+    if(length<.12f*span && centre>.30f*span && std::min(left,right)>.12f*span) {
+        const auto delta=V3{t.tip_x,t.tip_y,0}-(p[13]+p[14])*.5f;
+        const float u=(delta.x*dx+delta.y*dy)/(.23f*span);
+        const float v=normal(delta)/(.26f*centre);
+        if(u*u+v*v<1.f) return {};
+    }
+    return t;
+}
+
 inline void mirror_input(float* data) {
     for(int i=0;i<3*tongue_side;++i) {
         float* row=data+i*tongue_side;

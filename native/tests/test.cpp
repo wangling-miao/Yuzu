@@ -58,6 +58,37 @@ static void detail_contract() {
     auto both=consistent(a,reversed);
     REQUIRE(near(both.horizontal,0) && near(both.score,a.score) && near(both.extension,a.extension));
     REQUIRE(!consistent(a,{}).score);
+    // Controlled examples keep exactly the same tongue estimate while
+    // varying lip geometry. Test closure, a lateral bite, open speech,
+    // a tip crossing the edge, and the same coordinates after rotation.
+    for(float angle:{0.f,.74f,-.65f}) {
+        const float x=std::cos(angle),y=std::sin(angle);
+        auto pt=[=](float u,float v)->V3 { return {150+x*u-y*v,187+y*u+x*v,0}; };
+        auto proposal=[&](float u,float v)->yz_tongue {
+            auto q=pt(u,v);
+            return {.99f,.71f,.43f,-.53f,150,187,q.x,q.y};
+        };
+        p[61]=pt(-30,0); p[291]=pt(30,0);
+        p[13]=p[14]=pt(0,0);
+        p[312]=p[317]=pt(12,0);
+        p[82]=p[87]=pt(-12,0);
+        REQUIRE(!visible_projection(p,proposal(2,20)).score);
+        p[317].z=5;
+        REQUIRE(near(visible_projection(p,proposal(18,5)).score,.99f));
+        p[317]=pt(12,6);
+        REQUIRE(near(visible_projection(p,proposal(18,5)).extension,.71f));
+        p[13]=pt(0,-13); p[14]=pt(0,13);
+        p[312]=pt(12,-10); p[317]=pt(12,10);
+        p[82]=pt(-12,-10); p[87]=pt(-12,10);
+        REQUIRE(!visible_projection(p,proposal(2,2)).score);
+        auto crossing=proposal(2,2);
+        crossing.root_x=p[82].x; crossing.root_y=p[82].y;
+        REQUIRE(near(visible_projection(p,crossing).score,.99f));
+        REQUIRE(!visible_projection(p,{}).score);
+        auto q=visible_projection(p,proposal(0,-12));
+        REQUIRE(near(q.score,.99f) && near(q.vertical,-.53f));
+        REQUIRE(near(visible_projection(p,proposal(-23,0)).horizontal,.43f));
+    }
     v[8]=.88f;
     auto b=tongue_prediction(v,crop);
     REQUIRE(near(b.score,a.score) && b.extension>a.extension);

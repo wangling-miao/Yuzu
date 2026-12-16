@@ -270,7 +270,10 @@ struct yz_engine {
         found.confidence=flag;
         found.present=1;
         o=found;
-        if(detail) live.tongue=detail->tongue(f,mouth_box(landmarks,o,extra.face_width),diag);
+        if(detail) {
+            auto estimate=detail->tongue(f,mouth_box(landmarks,o,extra.face_width),diag);
+            live.tongue=visible_projection(landmarks,estimate);
+        }
     }
 };
 
