@@ -59,10 +59,19 @@ typedef struct yz_hand {
     yz_xyz image[21];   // pixels, relative z, negative toward camera
     yz_xyz world[21];   // estimated metres around palm, aligned to image axes
 } yz_hand;
+// The three inner-lip gaps use interocular units. The v1 tracking.jaw
+// remains the original combined signal. Diagnostics are transient.
+typedef struct yz_diagnostics {
+    float raw_jaw, left_gap, right_gap, eye_span_pixels;
+    float detail_ms;        // wall time of child inference only
+    uint32_t detail_count;  // actual ROI executions, not a detector flag
+    float inner_band, band_quality; // local luminance support for weak openings
+} yz_diagnostics;
 typedef struct yz_live_sample {
     yz_motion_sample motion;
     yz_tongue tongue;
     yz_hand first, second;  // same unordered slots as palm detector
+    yz_diagnostics diagnostics;
 } yz_live_sample;
 
 // Status = 0 for success (including absence); nonzero for error. All text UTF-8.

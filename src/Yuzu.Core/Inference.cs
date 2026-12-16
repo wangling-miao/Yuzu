@@ -32,6 +32,10 @@ public readonly record struct Features(Joint Chin, float FaceWidth, PalmShape Fi
 public readonly record struct TongueInput(float Score, float Extension, float Horizontal, float Vertical,
     float RootX=0, float RootY=0, float TipX=0, float TipY=0);
 
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+public readonly record struct FrameMetrics(float RawJaw,float LeftGap,float RightGap,float EyeSpanPixels,
+                                            float DetailMilliseconds,uint DetailCount,float InnerBand=0,float BandQuality=0);
+
 [InlineArray(21)]
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 public struct Points21
@@ -56,6 +60,7 @@ public struct Observation
     public Features Geometry;
     public TongueInput Tongue;
     public HandInput FirstHand, SecondHand;
+    public FrameMetrics Metrics;
     public readonly bool Seen => Present == 1 && Confidence >= .45f;
 }
 
@@ -126,8 +131,9 @@ public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProces
     static string Decode(byte[] bytes) => Encoding.UTF8.GetString(bytes.AsSpan(0, Array.IndexOf(bytes, (byte)0)));
     static void CheckAbi()
     {
-        if (yz_abi() != Abi || yz_sample_bytes()!=152 || yz_motion_bytes()!=200 || yz_live_bytes()!=1256 ||
-            Unsafe.SizeOf<Observation>()!=1256 || Marshal.SizeOf<Observation>() !=1256 ||
+        if (yz_abi() != Abi || yz_sample_bytes()!=152 || yz_motion_bytes()!=200 || yz_live_bytes()!=1288 ||
+            Unsafe.SizeOf<Observation>()!=1288 || Marshal.SizeOf<Observation>() !=1288 ||
+            Marshal.OffsetOf<Observation>(nameof(Observation.Metrics)).ToInt32()!=1256 ||
             Marshal.SizeOf<Points21>()!=252 || Marshal.SizeOf<HandInput>()!=512 ||
             Marshal.OffsetOf<Observation>(nameof(Observation.FirstHand)).ToInt32()!=232 ||
             Marshal.OffsetOf<Observation>(nameof(Observation.SecondHand)).ToInt32()!=744 ||

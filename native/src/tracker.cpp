@@ -1,6 +1,7 @@
 #include "detail.hpp"
 #include "landmarks.hpp"
 #include <openvino/openvino.hpp>
+#include <chrono>
 #include <filesystem>
 #include <cstring>
 #include <memory>
@@ -11,7 +12,7 @@
 using namespace yz;
 namespace fs=std::filesystem;
 static_assert(sizeof(yz_hand)==512 && sizeof(yz_tongue)==32);
-static_assert(sizeof(yz_live_sample)==1256 && offsetof(yz_live_sample,first)==232);
+static_assert(sizeof(yz_live_sample)==1288 && offsetof(yz_live_sample,diagnostics)==1256 && offsetof(yz_live_sample,first)==232);
 static_assert(sizeof(yz_motion_sample)==200 && offsetof(yz_motion_sample,geometry)==152);
 static_assert(sizeof(yz_result)==120 && offsetof(yz_result,nose)==36);
 static_assert(sizeof(yz_sample)==152 && offsetof(yz_sample,lips)==120);
@@ -122,26 +123,33 @@ struct yz_engine {
         }
     }
 
-    yz_tongue tongue(const Frame& f,const Square& roi) {
-        if(!mouth_input(f,roi,primary.input())) return {};
+    void detail_infer(yz_diagnostics& d) {
+        auto start=std::chrono::steady_clock::now();
         primary.infer();
+        d.detail_ms+=std::chrono::duration<float,std::milli>(std::chrono::steady_clock::now()-start).count();
+        ++d.detail_count;
+    }
+    yz_tongue tongue(const Frame& f,const Square& roi,yz_diagnostics& d) {
+        if(!mouth_input(f,roi,primary.input())) return {};
+        detail_infer(d);
         return tongue_prediction(primary.output(),roi);
     }
-    yz_hand hand(const Frame& f,const Square& roi) {
+    yz_hand hand(const Frame& f,const Square& roi,yz_diagnostics& d) {
         if(roi.side<36) return {};
         sample<224,false>(f,roi,primary.input(),0,1.f/255,0);
-        primary.infer();
+        detail_infer(d);
         return hand_prediction(primary.output(),primary.output(3),primary.output(1)[0],primary.output(2)[0],roi,f);
     }
     void run(const Frame& f,yz_live_sample& live,yz_engine* detail) {
+        auto& diag=live.diagnostics;
         auto& o=live.motion.input.tracking;
         auto& lips=live.motion.input.lips;
         auto& extra=live.motion.geometry;
         const auto image=Square::fit(f);
         if(kind==YUZU_TONGUE || kind==YUZU_HAND) {
             check(f.w==f.h,"expected aligned square crop");
-            if(kind==YUZU_TONGUE) live.tongue=tongue(f,image);
-            else live.first=hand(f,image);
+            if(kind==YUZU_TONGUE) live.tongue=tongue(f,image,diag);
+            else live.first=hand(f,image,diag);
             return;
         }
         if (kind==YUZU_PALM) {
@@ -150,8 +158,8 @@ struct yz_engine {
             Square rois[2]{};
             palms(primary.output(0),primary.output(1),f,o,extra,rois);
             if(detail) {
-                live.first=detail->hand(f,rois[0]);
-                live.second=detail->hand(f,rois[1]);
+                live.first=detail->hand(f,rois[0],diag);
+                live.second=detail->hand(f,rois[1],diag);
             }
             return;
         }
@@ -191,6 +199,13 @@ struct yz_engine {
             auto d=landmarks[a]-landmarks[b];
             return std::hypot(d.x,d.y,d.z);
         };
+        diag.raw_jaw=found.jaw;
+        diag.eye_span_pixels=length(33,263);
+        if(diag.eye_span_pixels>=8) {
+            diag.left_gap=unit(length(312,317)/diag.eye_span_pixels);
+            diag.right_gap=unit(length(82,87)/diag.eye_span_pixels);
+        }
+        inner_band(f,landmarks,diag);
         float opening=length(13,14)/std::max(1.f,length(61,291));
         found.jaw=std::max(found.jaw,unit((opening-.025f)*1.65f));
         extra.chin=point(landmarks[152],flag,f);
@@ -199,7 +214,7 @@ struct yz_engine {
         found.confidence=flag;
         found.present=1;
         o=found;
-        if(detail) live.tongue=detail->tongue(f,mouth_box(landmarks,o,extra.face_width));
+        if(detail) live.tongue=detail->tongue(f,mouth_box(landmarks,o,extra.face_width),diag);
     }
 };
 

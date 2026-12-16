@@ -13,6 +13,36 @@ inline Square mouth_box(const std::array<V3,478>& p,const yz_result& face,float 
     return {mid.x,mid.y,2.48f*std::clamp(span,width*.29f,width*.43f),eye.x/d,eye.y/d};
 }
 
+// A corroborating cue for weak lip motion only. Integrate a dark aperture
+// relative to the local bright region, with no hue test. The result never
+// enters the tongue detector. Discard the temporary sample on return.
+inline void inner_band(const Frame& f,const std::array<V3,478>& p,yz_diagnostics& diag) {
+    auto edge=p[291]-p[61],centre=(p[13]+p[14])*.5f;
+    float span=std::hypot(edge.x,edge.y);
+    if(!(span>12 && diag.eye_span_pixels>=20 && std::isfinite(centre.x+centre.y+span))) return;
+    float side=.72f*std::clamp(span,.42f*diag.eye_span_pixels,.82f*diag.eye_span_pixels);
+    if(!(centre.x>=.70f*side && centre.x<=f.w-.70f*side &&
+         centre.y>=.70f*side && centre.y<=f.h-.70f*side)) return;
+    constexpr int n=28;
+    std::array<float,n*n*3> pixels{};
+    sample<n,false>(f,{centre.x,centre.y,side,edge.x/span,edge.y/span},pixels.data(),0,1,0);
+    std::array<float,n*n> y{};
+    for(int i=0;i<n*n;i++)
+        y[i]=.299f*pixels[3*i]+.587f*pixels[3*i+1]+.114f*pixels[3*i+2];
+    auto ranks=y;
+    std::nth_element(ranks.begin(),ranks.begin()+n*n*4/5,ranks.end());
+    float bright=ranks[n*n*4/5];
+    if(bright<26) return;
+    float sum=0,dark=bright;
+    for(int row=3;row<25;row++) for(int col=7;col<21;col++) {
+        float light=y[row*n+col];
+        dark=std::min(dark,light);
+        sum+=unit((.535f-light/bright)/.225f);
+    }
+    diag.inner_band=sum/(22*14);
+    diag.band_quality=unit((1-dark/bright-.29f)/.31f)*unit((span-12)/9);
+}
+
 constexpr int tongue_side=64;
 inline bool mouth_input(const Frame& f,const Square& roi,float* data) {
     if(!(roi.side>=42 && std::isfinite(roi.cx+roi.cy+roi.side))) return false;

@@ -9,7 +9,8 @@ using namespace yz;
 #define REQUIRE(x) do { if (!(x)) throw std::runtime_error("failed: " #x); } while(false)
 static bool near(float a, float b) { return std::abs(a-b)<.01f; }
 static void detail_contract() {
-    REQUIRE(yz_live_bytes()==1256 && sizeof(yz_live_sample)==1256);
+    REQUIRE(yz_live_bytes()==1288 && sizeof(yz_live_sample)==1288);
+    REQUIRE(offsetof(yz_live_sample,diagnostics)==1256 && sizeof(yz_diagnostics)==32);
     REQUIRE(offsetof(yz_live_sample,tongue)==200 && offsetof(yz_live_sample,second)==744);
     yz_live_sample sample{};
     sample.first.score=.8f;
