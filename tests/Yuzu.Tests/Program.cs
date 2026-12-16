@@ -396,6 +396,11 @@ if(args is ["--detail-rig",var detailFolder])
     finally { Directory.Delete(scratch,true); }
     return;
 }
+if(args is ["--tongue-sweep",var sweepDir,var sweepFile,var sweepTarget])
+{
+    TongueSweep.Run(sweepDir,sweepFile,Enum.Parse<Backend>(sweepTarget));
+    return;
+}
 if(args is ["--tongue-path",var faceFolder,var tongueFile,var target])
 {
     TonguePath.Run(faceFolder,tongueFile,Enum.Parse<Backend>(target));
@@ -516,6 +521,7 @@ try
     DetailInference.Run(args[0],Backend.CPU);
     WristDetailPath.Run(args[0]);
     TonguePath.Run(args[0],Path.Combine(args[0],"tongue-v1.onnx"),Backend.CPU,false);
+    TongueSweep.Run(args[0],Path.Combine(args[0],"tongue-v1.onnx"),Backend.CPU);
 }
 finally { Directory.Delete(tmp,true); }
 
