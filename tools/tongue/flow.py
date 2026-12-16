@@ -9,8 +9,9 @@ from dataset import TRAIN, SIDE
 from motion_samples import get_anchors
 
 
-def tracked_anchors(rgb, groups):
-    manual = get_anchors(groups)
+def tracked_anchors(rgb, groups, people=TRAIN):
+    assert set(people).issubset(TRAIN)
+    manual = [m for m in get_anchors(groups) if groups[m[0],0] in people]
     result = {i:(lab,g) for i,lab,g in manual}
     distance = {i:0 for i,_,_ in manual}
     options = dict(winSize=(15,15),maxLevel=1,

@@ -184,6 +184,19 @@ internal static class TongueAssay
         var neutral=new Neutral();
         var single=new Scores();
         var filtered=new Scores();
+        // Report clusters as well as frame counts. Adjacent frames in a
+        // single recording are correlated. Do not infer the number of
+        // independent user mistakes from the number of positive frames.
+        int runs=0,longest=0,streak=0;
+        var durations=new List<int>();
+        void EndRun()
+        {
+            if(streak==0) return;
+            runs++;
+            longest=Math.Max(longest,streak);
+            durations.Add(streak);
+            streak=0;
+        }
         var timings=new List<double>();
         var proc=Process.GetCurrentProcess();
         long wall=Stopwatch.GetTimestamp();
@@ -194,7 +207,11 @@ internal static class TongueAssay
             int person=labels.ReadInt32(),label=labels.ReadInt32(),number=labels.ReadInt32();
             if(!ids.Contains(person)) continue;
             if(label<0 || label>=7 || number<0) throw new InvalidDataException("Unexpected state");
-            if(person!=who || label!=previous || number-seq is <1 or >3) filter=new();
+            if(person!=who || label!=previous || number-seq is <1 or >3)
+            {
+                EndRun();
+                filter=new();
+            }
             time+=33L*Math.Clamp(number-seq,1,3);
             who=person;
             previous=label;
@@ -216,13 +233,20 @@ internal static class TongueAssay
             // registration so the two filters see exactly the same ROI result.
             var f=new Observation { Present=1,Confidence=1,Nose=new(40,22,1),Tongue=raw.Tongue };
             single.Add(label,Motion.Map(f,default,neutral,false).Tongue);
-            filtered.Add(label,filter.At(time,new(f,time),null,neutral,false,TrackingMode.Face).Tongue);
+            var t=filter.At(time,new(f,time),null,neutral,false,TrackingMode.Face).Tongue;
+            filtered.Add(label,t);
+            if(label<=1 && t.Out>=.1f) streak++;
+            else EndRun();
         }
         Array.Clear(buf);
         var elapsed=Stopwatch.GetElapsedTime(wall);
         double cores=(proc.TotalProcessorTime-cpu).TotalSeconds/elapsed.TotalSeconds;
         single.Report("Single, score gate");
         filtered.Report("Sequenced, app smoothing");
+        EndRun();
+        durations.Sort();
+        int median=runs==0?0:durations[runs/2];
+        Console.WriteLine($"False activation runs {runs}, median/longest {median}/{longest} frames");
         timings.Sort();
         Console.WriteLine($"ROI observations {timings.Count} median {timings[timings.Count/2]:F3} ms "+
             $"p95 {timings[timings.Count*95/100]:F3} ms, unpaced replay {timings.Count/elapsed.TotalSeconds:F1}/s "+

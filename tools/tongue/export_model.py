@@ -53,8 +53,13 @@ def export(source, target, paired=None, broad=None, verifier=None):
     model.load_state_dict(weights)
     if verifier is not None:
         from verifier import Verifier, Guarded
-        check=Verifier()
-        check.load_state_dict(read(verifier))
+        state=read(verifier)
+        if "location.1.weight" in state:
+            from focus import FocusNet
+            check=FocusNet()
+        else:
+            check=Verifier()
+        check.load_state_dict(state)
         model=Guarded(model,check)
     model.eval()
     if verifier is not None:

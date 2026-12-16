@@ -157,6 +157,7 @@ def main():
     cli.add_argument("--seed",type=int,default=907)
     cli.add_argument("--threads",type=int,default=3)
     cli.add_argument("--fold",type=int,choices=(-1,0,1,2),default=-1)
+    cli.add_argument("--focus",action="store_true",help="Add local training targets and matched examples")
     args=cli.parse_args()
     if args.folder.resolve().is_relative_to(Path(__file__).resolve().parents[2]):
         cli.error("Choose a checkpoint directory outside the repository")
@@ -164,8 +165,14 @@ def main():
     rng=np.random.default_rng(args.seed)
     torch.manual_seed(args.seed)
     torch.set_num_threads(args.threads)
-    data=Crops(args.cache,args.fold)
-    model=Verifier().to(memory_format=torch.channels_last)
+    if args.focus:
+        from focus import FocusNet, LocalExamples, blade_loss
+        data=LocalExamples(args.cache,args.fold)
+        model=FocusNet()
+    else:
+        data=Crops(args.cache,args.fold)
+        model=Verifier()
+    model=model.to(memory_format=torch.channels_last)
     ema=copy.deepcopy(model).eval().requires_grad_(False)
     opt=torch.optim.AdamW(model.parameters(),weight_decay=.01)
     steps=math.ceil(data.count/args.batch)
@@ -177,12 +184,14 @@ def main():
         model.train()
         cost=0.
         for k in range(steps):
-            x,state=data.draw(rng,args.batch)
+            x,state,*extra=data.draw(rng,args.batch)
             label=((state>=2)&(state<=6)).float()
             opt.zero_grad(set_to_none=True)
-            logits,types=model(x)
+            logits,types,*location=model(x)
             bce=F.binary_cross_entropy_with_logits(logits,.98*label+.01,reduction="none")
             loss=(bce*(1.28-.28*label)).mean()+.30*F.cross_entropy(types,state,label_smoothing=.01)
+            if args.focus:
+                loss=loss+3.4*blade_loss(location[0],extra[0],state)
             loss.backward()
             opt.step()
             schedule.step()
