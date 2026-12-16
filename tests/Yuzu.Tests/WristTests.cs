@@ -182,6 +182,60 @@ internal static class WristTests
         Require(filter.LeftFollowing && filter.RightFollowing && result.Left.Target.Weight>.90f &&
             result.Right.Target.Weight>.90f,"dual palm CPU tracking");
         Console.WriteLine("PASS same cropped pixels -> face, YOLO, palm CPU -> continuous near/far, chin, cover, release and both");
+        BlockedRenderer(face,body,palms,zero);
+    }
+
+    static void BlockedRenderer(NativeProcessor face,NativeProcessor body,NativeProcessor palms,Neutral zero)
+    {
+        // Infer each distinct crop once and replay its numeric observations at
+        // controlled timestamps. The nose crop cannot assign a new hand.
+        int[] path=[146,120,97,75,53,38,22];
+        var frames=path.ToDictionary(x=>x,x=>{
+            using var image=Synthetic.Draw(height:342,nearHands:1,palmOffset:x,wristY:171,foreground:true);
+            return (f:face.Infer(image),p:body.Infer(image),h:palms.Infer(image));
+        });
+        long now=0;
+        Sample? f=null,p=null,h=null;
+        var prefs=new Preferences { Zero=zero,Mode=TrackingMode.Wrist,Mirror=false };
+        var live=new LiveMotion(()=>(f,p,h),()=>now);
+        LiveFrame view=default;
+        void Step(int x,bool display=true)
+        {
+            now+=65;
+            var data=frames.GetValueOrDefault(x);
+            f=new(data.f,now,0,640,342);
+            p=new(data.p,now,0,640,342);
+            h=new(data.h,now,0,640,342);
+            live.PalmCompleted();
+            if(display) view=live.Read(prefs);
+        }
+        void Approach()
+        {
+            foreach(int x in path) for(int i=0;i<5;i++) Step(x);
+            Require(view.Pose.Right.Target.Weight>.94f && view.LeftActive && !view.RightActive,"prime at nose");
+        }
+        Approach();
+        Require(view.BridgeSteps==0,"healthy dispatcher did duplicate work");
+        for(int i=0;i<20;i++) Step(22,false);
+        view=live.Read(prefs with { Mirror=true });
+        Require(view.BridgeSteps==19 && view.LeftActive && !view.RightActive &&
+            view.Pose.Left.Target.Weight>.93f && view.Pose.Right.Target.Weight==0,"lost ownership while renderer blocked");
+        for(int i=0;i<20;i++) Step(-1,false);
+        view=live.Read(prefs);
+        Require(!view.LeftActive && !view.RightActive && view.Pose.Right.Target.Weight<.01f,
+            "blank frames renewed a ghost hand during UI pause");
+        Approach();
+        now+=1100; // Camera also stopped. There was no worker callback.
+        view=live.Read(prefs);
+        Require(!view.LeftActive && !view.RightActive,"stale hand survived a camera interruption");
+        for(int i=0;i<24;i++) Step(22);
+        Require(!view.LeftActive && !view.RightActive && view.Pose.Right.Target.Weight<.01f &&
+            view.Pose.Left.Target.Weight<.01f,"ambiguous hand reclaimed an expired identity");
+        var count=view.BridgeSteps;
+        live.Read(prefs with { Mode=TrackingMode.Raise });
+        for(int i=0;i<15;i++) Step(146,false);
+        Require(live.Read(prefs with { Mode=TrackingMode.Raise }).BridgeSteps==count,"bridge activated outside wrist mode");
+        Console.WriteLine("PASS 1300 ms display pause with 19 fresh worker updates and reflection, blank frames, capture interruption, ambiguous recovery");
     }
 
     // Sensor cadence is independent of the WPF compositor. The trace adds

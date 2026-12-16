@@ -24,7 +24,8 @@ public partial class App
         {
             var timer=Stopwatch.StartNew();
             while(!ready() && timer.ElapsedMilliseconds<ms) await Task.Delay(40);
-            Check(ready(),step+" / "+wizard?.CurrentError+" / "+wizard?.CalibrationInfo.Text+" / "+wizard?.Tracking.Text);
+            Check(ready(),step+" / "+wizard?.CurrentError+" / "+wizard?.CalibrationInfo.Text+" / "+wizard?.Tracking.Text+
+                $" / {wizard?.FinalState.Text} / bridges={wizard?.BridgeSteps} left={wizard?.LastPose.Left.Target.Weight:F2} right={wizard?.LastPose.Right.Target.Weight:F2}");
         }
         static void Press(Button b)
         {
@@ -500,10 +501,18 @@ public partial class App
         Page("wrist-chin");
         await Follow(20,"wrist-lift",r=>r.Right.Target.Cup<.24f && r.Right.Target.Weight>.85f);
         await Follow(21,"wrist-cover",r=>r.Right.Target.Position.Y>.28f && r.Right.Target.Forward>.85f && r.Right.Target.Weight>.88f);
+        var stepsBefore=w.BridgeSteps;
+        var pause=Stopwatch.StartNew();
         Page("wrist-cover");
+        // Stall the dispatcher, while the independent synthetic camera and
+        // CPU models keep running. No new hand can start at this position.
+        Thread.Sleep(820);
+        pause.Stop();
         w.FinalMirror.IsChecked=true;
         w.FinalMirror.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Follow(21,"wrist-reflected",r=>r.Left.Target.Weight>.87f && r.Right.Target.Weight==0);
+        Check(w.BridgeSteps>stepsBefore,"no palm observations during dispatcher pause");
+        Mark($"tracked wrist during {pause.ElapsedMilliseconds} ms dispatcher pause, {w.BridgeSteps-stepsBefore} worker updates followed by mirror switch");
         w.FinalMirror.IsChecked=false;
         w.FinalMirror.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Follow(0,"wrist-release",r=>r.Left.Target.Weight<.01f && r.Right.Target.Weight<.01f);

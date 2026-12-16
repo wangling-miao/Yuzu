@@ -31,6 +31,7 @@ public partial class Setup : Window
     internal Func<string,string?>? SelectPackage {get;set;}
     internal Func<string?>? PickAvatar {get;set;}
     internal Rig LastPose {get;private set;}
+    internal long BridgeSteps {get;private set;}
     internal bool Busy=>preparing;
     internal int CurrentStep=>step;
     internal bool Calibrated=>verified;
@@ -520,10 +521,12 @@ public partial class Setup : Window
         // A newly completed exposure after drawing could otherwise be in the
         // future relative to 'now' or disagree with the pose shown on screen.
         var s=runtime.Session;
-        var f=s?.Face; var p=s?.Pose; var palm=s?.Palm;
-        long now=Environment.TickCount64;
+        var live=runtime.ReadMotion(choice);
+        var f=live.Face; var p=live.Body; var palm=live.Palm;
+        long now=live.Time;
+        BridgeSteps=live.BridgeSteps;
         bool active=(step is 3 or 4) && Running;
-        var pose=LastPose=runtime.Pose(now,choice,f,p,palm);
+        var pose=LastPose=live.Pose;
         Stage.Set(pose,now*.001,!active);
         if(s==null || step is not (1 or 3 or 4)) return;
         using var frame=s.TakePreview();
@@ -559,16 +562,16 @@ public partial class Setup : Window
         int elbows=(Supported(bones.ElbowL)?1:0)+(Supported(bones.ElbowR)?1:0);
         int wrists=(Supported(bones.WristL)?1:0)+(Supported(bones.WristR)?1:0);
         bool complete=body && bones.ShoulderL.Visible && bones.ShoulderR.Visible && elbows==2 && wrists==2;
-        var left=Wrist?runtime.Filter.LeftFollowing:runtime.Filter.LeftRaised;
-        var right=Wrist?runtime.Filter.RightFollowing:runtime.Filter.RightRaised;
+        var left=live.LeftActive;
+        var right=live.RightActive;
         string hands=(left,right) switch {
             (true,true)=>"双手已抬起",(true,false)=>"左手已抬起",(false,true)=>"右手已抬起",_=>"把手抬到镜头里"
         };
         if(Wrist) hands=(left,right) switch {
             (true,true)=>"双手跟随中",(true,false)=>"左手跟随中",(false,true)=>"右手跟随中",_=>"把手抬到镜头里"
         };
-        var missing=runtime.Filter.HeadMissingMilliseconds(now);
-        bool handOcclusion=step==4 && Wrist && runtime.Filter.HandOverFace && (!face || missing>0);
+        var missing=live.Missing;
+        bool handOcclusion=step==4 && Wrist && live.Covering && (!face || missing>0);
         string faceState=handOcclusion?"手掌挡住了脸":face && missing==0?"跟踪中":
             missing is >0 and <=190?"正在找回面部":"请面向镜头";
         string info=$"面部　{s.FaceState.Actual}　·　{faceState}";

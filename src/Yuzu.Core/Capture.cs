@@ -104,7 +104,7 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
     {
         if(prefs.Mode.UsesPalm()) palm?.SetRate(PalmRate(prefs));
     }
-    public async Task EnableAsync(Preferences prefs, Func<Pipeline,Backend,IProcessor> factory)
+    public async Task EnableAsync(Preferences prefs, Func<Pipeline,Backend,IProcessor> factory, Action? palmCompleted=null)
     {
         await DisableAsync();
         var token=stop.Token;
@@ -117,7 +117,7 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
                 lock (gate)
                 {
                     if (disposed) return;
-                    var lane=new InferenceLane(processor,fps);
+                    var lane=new InferenceLane(processor,fps,kind==Pipeline.Palm?palmCompleted:null);
                     processor=null; // ownership transferred to worker
                     if (kind==Pipeline.Face) face=lane;
                     else if(kind==Pipeline.Pose) pose=lane;

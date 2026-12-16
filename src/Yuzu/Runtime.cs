@@ -11,7 +11,7 @@ internal sealed class Runtime : IDisposable
     public ModelStore Models { get; }
     public Preferences Prefs { get; set; }
     public CaptureSession? Session { get; private set; }
-    public Smoother Filter { get; private set; }=new();
+    LiveMotion motion=new(()=>default);
     public Func<ICamera> CameraFactory { get; set; }=()=>new Camera();
     public Func<Task<CameraInfo[]>> Cameras { get; set; }=Camera.ListAsync;
     public Func<Pipeline,Backend,Installed,IProcessor> Processor { get; set; }=
@@ -40,7 +40,6 @@ internal sealed class Runtime : IDisposable
         token.ThrowIfCancellationRequested();
         var next=new CaptureSession(CameraFactory()) { ShowPreview=show };
         Session=next;
-        Filter=new();
         try { await next.OpenAsync(id,token); }
         catch
         {
@@ -55,8 +54,9 @@ internal sealed class Runtime : IDisposable
         if (!paths.ReadyFor(selected.Mode)) throw new InvalidDataException("跟踪模型需要修复。请重新运行设置向导。");
         token.ThrowIfCancellationRequested();
         if (current!=Session) throw new OperationCanceledException();
-        Filter=new();
-        await current.EnableAsync(selected,(kind,device)=>Processor(kind,device,paths));
+        var next=new LiveMotion(()=>(current.Face,current.Pose,current.Palm));
+        motion=next;
+        await current.EnableAsync(selected,(kind,device)=>Processor(kind,device,paths),next.PalmCompleted);
         token.ThrowIfCancellationRequested();
         if (!current.ReadyFor(selected.Mode))
             throw new InvalidOperationException(string.Join("  ",new[]{current.FaceState.Error,current.PoseState.Error,current.PalmState.Error}.Where(x=>x!=null)));
@@ -64,11 +64,10 @@ internal sealed class Runtime : IDisposable
     public async Task StopAsync()
     {
         var prior=Session; Session=null;
+        motion=new(()=>default);
         if (prior!=null) await prior.DisposeAsync();
     }
-    public Rig Pose(long time,Preferences prefs) => Pose(time,prefs,Session?.Face,Session?.Pose,Session?.Palm);
-    public Rig Pose(long time,Preferences prefs,Sample? face,Sample? body,Sample? palm) =>
-        Filter.At(time,face,body,prefs.Zero,prefs.Mirror,prefs.Mode,palm);
+    public LiveFrame ReadMotion(Preferences prefs)=>motion.Read(prefs);
     public static string Friendly(Exception e) => e switch
     {
         DllNotFoundException or BadImageFormatException or EntryPointNotFoundException =>

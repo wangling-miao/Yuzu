@@ -311,7 +311,7 @@ public partial class App : Application
         var s=runtime.Session;
         if (s!=null || (demoStart>=0 && now-demoStart>=DemoMotion.Duration*1000)) demoStart=-1;
         bool showcasing=demoStart>=0;
-        var rig=showcasing?DemoMotion.At((now-demoStart)*.001f):runtime.Pose(now,runtime.Prefs);
+        var rig=showcasing?DemoMotion.At((now-demoStart)*.001f):runtime.ReadMotion(runtime.Prefs).Pose;
         pet.Frame(rig,now*.001,s==null && !showcasing,showcasing);
         if(now-lastMenu<600 || switching) return;
         lastMenu=now;

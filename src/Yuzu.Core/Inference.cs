@@ -176,7 +176,7 @@ public sealed class InferenceLane : IAsyncDisposable
     public Sample? Latest => latest;
     public DeviceState State => state;
 
-    public InferenceLane(IProcessor processor, int framesPerSecond)
+    public InferenceLane(IProcessor processor, int framesPerSecond, Action? completedResult=null)
     {
         period = 1000 / Math.Clamp(framesPerSecond, 1, 60);
         state = new(processor.Actual);
@@ -212,6 +212,7 @@ public sealed class InferenceLane : IAsyncDisposable
                         latest = new(observation, frame.Time,
                             System.Diagnostics.Stopwatch.GetElapsedTime(start,ended).TotalMilliseconds,frame.Width,frame.Height,hz);
                     }
+                    completedResult?.Invoke();
                 }
             }
             catch (Exception ex)
