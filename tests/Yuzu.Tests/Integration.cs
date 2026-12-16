@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text;
 using System.Text.Json.Nodes;
 using Yuzu.Core;
@@ -23,6 +24,39 @@ internal static class Integration
             Console.WriteLine("PASS installed all four models from their original HTTPS sources");
         }
         finally { Directory.Delete(temp,true); }
+    }
+
+    public static void Blender(string file)
+    {
+        var avatar=Glb.Load(file);
+        var part=avatar.Parts.Single();
+        if(!avatar.IndependentBlink || !avatar.HasSmile || part.Skin==null || part.Surface.Colors==null ||
+            !part.Skin.Weights.Any(w=>Math.Abs(w-.25f)<.001f))
+            throw new InvalidDataException("Missing Blender skin, color, shape or mixed weight");
+        if(!part.Surface.Colors.Any(c=>Math.Abs(c.X-.65)<.002 && Math.Abs(c.Y-.39)<.002 && c.W==1))
+            throw new InvalidDataException("COLOR_0 was not read as linear RGB");
+        var initial=avatar.Vertices(part);
+        var left=avatar.JointPosition("leftHand"); var right=avatar.JointPosition("rightHand");
+        var rig=Rig.Neutral with { Right=new(0,90,180,0),RightEye=1 };
+        foreach(bool mirror in new[]{false,true})
+        {
+            avatar.Apply(mirror?rig.Reflect():rig);
+            var points=avatar.Vertices(part);
+            double Movement(Expression eye)
+            {
+                var offsets=part.Shapes.Single(sh=>sh.Channel==eye).Offsets;
+                return Enumerable.Range(0,offsets.Length).Where(i=>offsets[i].Length()>.001)
+                    .Average(i=>Vector3.Distance(initial[i],points[i]));
+            }
+            double leftEye=Movement(Expression.LeftBlink),rightEye=Movement(Expression.RightBlink);
+            var dl=Vector3.Distance(left,avatar.JointPosition("leftHand"));
+            var dr=Vector3.Distance(right,avatar.JointPosition("rightHand"));
+            if((mirror?dr:dl)<.4f || (mirror?dl:dr)>.0001f || (mirror?rightEye:leftEye)<.03 ||
+               (mirror?leftEye:rightEye)>.0001)
+                throw new InvalidDataException("Unexpected contralateral movement");
+            Console.WriteLine($"PASS Blender T-pose mirror={mirror} eye movement L={leftEye:F4} R={rightEye:F4} hand L={dl:F4} R={dr:F4}");
+        }
+        Console.WriteLine($"PASS Blender {part.Positions.Length} vertices, {part.Skin.Joints.Length} skin joints, {part.Shapes.Length} morph targets, linear COLOR_0");
     }
 
     public static void Variants(string directory,string temp)
@@ -87,6 +121,23 @@ internal static class Integration
         });
         if(!model.IndependentBlink || model.HasSmile || model.Bones["leftLowerArm"]!=8)
             throw new InvalidOperationException("VRM mapping failed");
+        if(model.Supports(Expression.Funnel) || !model.Supports(Expression.Jaw))
+            throw new InvalidOperationException("legacy jaw-only binding");
+        var jawOnly=model.Parts.First(p=>p.Shapes.Any(sh=>sh.Channel==Expression.Jaw));
+        var quiet=model.Vertices(jawOnly);
+        model.Apply(Rig.Neutral with {Lips=new(1,0,.2f,.2f,0)});
+        if(!model.Vertices(jawOnly).SequenceEqual(quiet)) throw new InvalidOperationException("legacy unsupported key");
+        model.Apply(Rig.Neutral with {Jaw=.9f});
+        if(model.Vertices(jawOnly).SequenceEqual(quiet)) throw new InvalidOperationException("legacy jaw regression");
+        var common=Build(root=>{
+            var key=root["meshes"]![root["nodes"]![12]!["mesh"]!.GetValue<int>()]!["extras"]!["targetNames"]!;
+            key[4]="mouthStretch";
+            key[5]="unknown";
+        });
+        common.Apply(Rig.Neutral with {Lips=new(0,0,.8f,.4f,0)});
+        if(!common.Supports(Expression.Stretch) || Math.Abs(common.Weight(Expression.Stretch)-.6f)>.001)
+            throw new InvalidOperationException("combined mouthStretch");
+        Console.WriteLine("PASS legacy jaw-only and combined horizontal stretch");
         Reject(root=>root["nodes"]![1]!["name"]="absent");
         Reject(root=>root["nodes"]![1]!["children"]!.AsArray().Add(0));
         Reject(root=>root["buffers"]![0]!["uri"]="https://example.invalid/forbidden.bin");

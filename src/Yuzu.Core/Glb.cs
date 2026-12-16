@@ -178,6 +178,12 @@ public sealed class Glb
         "eyeblinkright" or "blinkright" or "blinkr" or "eyeblinkr" or "eyecloser" or "rightblink"=>Expression.RightBlink,
         "blink" or "eyeblink" or "eyeclose"=>Expression.Blink,
         "jawopen" or "mouthopen" or "aa" or "a"=>Expression.Jaw,
+        "mouthfunnel" or "funnel"=>Expression.Funnel,
+        "mouthpucker" or "pucker"=>Expression.Pucker,
+        "mouthstretchleft" or "mouthstretchl"=>Expression.StretchLeft,
+        "mouthstretchright" or "mouthstretchr"=>Expression.StretchRight,
+        "mouthstretch"=>Expression.Stretch,
+        "mouthclose" or "lipclose"=>Expression.Close,
         "happy" or "joy" or "smile" or "mouthsmile" or "mouthsmileleft" or "mouthsmileright"=>Expression.Smile,
         _=>null
     };

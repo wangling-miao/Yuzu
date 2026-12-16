@@ -102,7 +102,7 @@ static void CheckAvatar(string file,bool skin)
         Console.WriteLine($"PASS {model.Title} {(skin?"skinned":"rigid")} mirror={mirror} blink={(mirror?"right":"left")} hand displacement L={dl:F3} R={dr:F3}");
     }
 }
-static void CheckCpu(string models)
+static void CheckCpu(string models,string characters)
 {
     Console.WriteLine(NativeProcessor.Probe());
     using var face = new NativeProcessor(Pipeline.Face,Backend.CPU,models);
@@ -112,6 +112,12 @@ static void CheckCpu(string models)
     using var raised=Synthetic.Draw(1,1,1);
     using var tilt=Synthetic.Draw(1,0,1,.2f);
     var a=face.Infer(neutral); var b=face.Infer(raised); var c=face.Infer(tilt);
+    using var leftOnly=Synthetic.Draw(lift:1,leftBlink:1);
+    using var rightOnly=Synthetic.Draw(rightBlink:1);
+    var lf=face.Infer(leftOnly); var rf=face.Infer(rightOnly);
+    Console.WriteLine($"CPU left wink L={lf.BlinkLeft:F3} R={lf.BlinkRight:F3}, right wink L={rf.BlinkLeft:F3} R={rf.BlinkRight:F3}");
+    Require(lf.Seen && rf.Seen && lf.BlinkLeft>lf.BlinkRight+.12f && rf.BlinkRight>rf.BlinkLeft+.12f,
+        "actual image left/right eye semantics");
     var p=body.Infer(raised);
     var plain=body.Infer(neutral);
     var calibration=new Calibration();
@@ -123,6 +129,11 @@ static void CheckCpu(string models)
     }
     Console.WriteLine($"CPU neutral yaw={a.Yaw:F2} pitch={a.Pitch:F2} roll={a.Roll:F2} paired={Motion.Paired(a,plain)} nose={plain.Nose} shoulders={plain.ShoulderL} / {plain.ShoulderR}");
     Require(zero is { Valid:true },"CPU neutral calibration: "+calibration.Hint);
+    Speech.Run(face,characters,zero!);
+    var single=Motion.Map(lf,body.Infer(leftOnly),zero!,false);
+    Console.WriteLine($"CPU unilateral left eye={single.RightEye:F2}, other={single.LeftEye:F2}, arm={single.Right.Upper:F1}, mouth={single.Lips.Max:F2}");
+    Require(single.RightEye>.3 && single.LeftEye<.08 && single.Right.Upper>55 && single.Lips.Max<.1,
+        "CPU unilateral blink and elbow from one image");
     Console.WriteLine($"CPU synthetic face={a.Confidence:F3} blink={a.BlinkLeft:F2}->{b.BlinkLeft:F2}/{b.BlinkRight:F2} jaw={a.Jaw:F2}->{b.Jaw:F2} roll={a.Roll:F2}->{c.Roll:F2}");
     Console.WriteLine($"CPU synthetic pose={p.Confidence:F3} shoulder={p.ShoulderL.Score:F2} elbow={p.ElbowL.Score:F2} wrist={p.WristL.Score:F2}");
     Require(a.Seen && b.Seen && c.Seen && p.Seen,"synthetic subject detected");
@@ -207,6 +218,11 @@ static async Task CheckInstall(string models,string temp)
     Console.WriteLine("PASS first run, restart, HTTP failure, digest failure, retry, tamper detection");
 }
 
+if (args is ["--blender",var glb])
+{
+    Integration.Blender(glb);
+    return;
+}
 if (args is ["--verify-downloads"])
 {
     await Integration.Downloads();
@@ -227,7 +243,7 @@ try
     Integration.Variants(args[1],tmp);
     await CheckSession();
     await CheckInstall(args[0],tmp);
-    CheckCpu(args[0]);
+    CheckCpu(args[0],args[1]);
 }
 finally { Directory.Delete(tmp,true); }
 

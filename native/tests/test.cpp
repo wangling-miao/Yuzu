@@ -36,6 +36,12 @@ static void geometry() {
     b[9]=.9f; b[10]=.12f; b[25]=.67f; b[44]=.5f; b[45]=.7f;
     expression(b,r);
     REQUIRE(near(r.blink_left,.9f) && near(r.blink_right,.12f) && near(r.jaw,.67f) && near(r.smile,.6f));
+    b[27]=.33f; b[32]=.44f; b[38]=.55f; b[46]=.66f; b[47]=.77f; b[36]=.5f; b[37]=.7f;
+    mesh[263]={100,0,0}; mesh[291]={50,0,0}; mesh[14]={0,24,0};
+    auto lips=lip_signals(b,mesh);
+    REQUIRE(near(lips.close,.33f) && near(lips.funnel,.44f) && near(lips.pucker,.55f));
+    REQUIRE(near(lips.stretch_left,.66f) && near(lips.stretch_right,.77f) && near(lips.press,.6f));
+    REQUIRE(near(lips.width,.5f) && near(lips.gap,.24f));
     REQUIRE(blend_input[0]==0 && blend_input.back()==477);
     std::vector<float> y(56*yolo_count);
     auto kp=[&](int k,float x,float v,float score) {
@@ -60,6 +66,11 @@ int main(int argc,char** argv) {
         REQUIRE(yz_create(1,1,"AUTO",".",&handle,msg,sizeof(msg))!=0);
         yz_result r{};
         REQUIRE(yz_run(nullptr,nullptr,0,2,2,8,&r,119,msg,sizeof(msg))!=0);
+        REQUIRE(yz_sample_bytes()==sizeof(yz_sample) && sizeof(yz_sample)==152);
+        yz_sample sample_result{};
+        sample_result.lips.width=1;
+        REQUIRE(yz_run_with_lips(nullptr,nullptr,0,2,2,8,&sample_result,120,msg,sizeof(msg))!=0);
+        REQUIRE(sample_result.lips.width==1); // no overwrite of a short output buffer
         yz_destroy(nullptr);
         geometry();
         std::cout<<"PASS ABI, geometry, anchors, expressions and keypoints\n";
@@ -86,6 +97,8 @@ int main(int argc,char** argv) {
                 REQUIRE(!yz_run(handle,blank.data(),n,640,480,2576,&r,sizeof(r),msg,sizeof(msg)));
                 REQUIRE(r.present==0 && r.confidence==0);
             }
+            REQUIRE(!yz_run_with_lips(handle,blank.data(),n,640,480,2576,&sample_result,sizeof(sample_result),msg,sizeof(msg)));
+            REQUIRE(!sample_result.tracking.present && sample_result.lips.width==0 && sample_result.lips.pucker==0);
             yz_destroy(handle); handle=nullptr;
             std::cout<<"PASS real CPU blank video pipeline "<<type<<"\n";
         }

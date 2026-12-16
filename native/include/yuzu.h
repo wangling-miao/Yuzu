@@ -29,6 +29,13 @@ typedef struct yz_result {
     yz_point nose, shoulder_l, shoulder_r, elbow_l, elbow_r, wrist_l, wrist_r;
 } yz_result;
 
+// Extended observation. The original yz_run and 120-byte yz_result remain
+// unchanged. Width and inner-lip gap are normalized by outer eye corner span.
+typedef struct yz_lips {
+    float funnel, pucker, stretch_left, stretch_right, close, press, width, gap;
+} yz_lips;
+typedef struct yz_sample { yz_result tracking; yz_lips lips; } yz_sample;
+
 // Status = 0 for success (including absence); nonzero for error. All text UTF-8.
 // The caller owns all buffers. A handle is single-threaded, including destruction.
 // face path is a directory containing the 3 models; pose path is one ONNX file.
@@ -40,6 +47,10 @@ YUZU_API int yz_create(uint32_t abi, int kind, const char* device, const char* p
 YUZU_API int yz_run(yz_engine* handle, const uint8_t* bgra, uint32_t bytes,
                     int width, int height, int stride, yz_result* result,
                     uint32_t result_bytes, char* message, uint32_t capacity);
+YUZU_API uint32_t yz_sample_bytes(void);
+YUZU_API int yz_run_with_lips(yz_engine* handle, const uint8_t* bgra, uint32_t bytes,
+                              int width, int height, int stride, yz_sample* result,
+                              uint32_t result_bytes, char* message, uint32_t capacity);
 YUZU_API void yz_destroy(yz_engine* handle);
 
 #ifdef __cplusplus

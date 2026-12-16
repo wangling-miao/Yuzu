@@ -17,11 +17,16 @@ public readonly record struct Joint(float X, float Y, float Score)
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
+public readonly record struct LipInput(float Funnel, float Pucker, float StretchLeft, float StretchRight,
+                                       float Close, float Press, float Width, float Gap);
+
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
 public struct Observation
 {
     public uint Present;
     public float Confidence, Yaw, Pitch, Roll, BlinkLeft, BlinkRight, Jaw, Smile;
     public Joint Nose, ShoulderL, ShoulderR, ElbowL, ElbowR, WristL, WristR;
+    public LipInput Lips;
     public readonly bool Seen => Present == 1 && Confidence >= .45f;
 }
 
@@ -61,7 +66,9 @@ public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProces
         [MarshalAs(UnmanagedType.LPUTF8Str)] string device, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
         out IntPtr result, [Out] byte[] message, uint capacity);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
-    static extern int yz_run(NativeProcessor engine, byte[] bgra, uint bytes, int width, int height, int stride,
+    static extern uint yz_sample_bytes();
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    static extern int yz_run_with_lips(NativeProcessor engine, byte[] bgra, uint bytes, int width, int height, int stride,
         out Observation result, uint size, [Out] byte[] message, uint capacity);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     static extern void yz_destroy(IntPtr engine);
@@ -69,7 +76,8 @@ public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProces
     static string Decode(byte[] bytes) => Encoding.UTF8.GetString(bytes.AsSpan(0, Array.IndexOf(bytes, (byte)0)));
     static void CheckAbi()
     {
-        if (yz_abi() != Abi || Marshal.SizeOf<Observation>() != 120 ||
+        if (yz_abi() != Abi || yz_sample_bytes()!=152 || Marshal.SizeOf<Observation>() != 152 ||
+            Marshal.OffsetOf<Observation>(nameof(Observation.Lips)).ToInt32() != 120 ||
             Marshal.OffsetOf<Observation>(nameof(Observation.Nose)).ToInt32() != 36)
             throw new InvalidDataException("推理库与程序版本不匹配，请重新完整解压。");
     }
@@ -92,7 +100,7 @@ public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProces
 
     public Observation Infer(VideoFrame frame)
     {
-        if (yz_run(this, frame.Bytes, (uint)frame.ByteCount, frame.Width, frame.Height, frame.Stride,
+        if (yz_run_with_lips(this, frame.Bytes, (uint)frame.ByteCount, frame.Width, frame.Height, frame.Stride,
             out var output, (uint)Marshal.SizeOf<Observation>(), message, Capacity) != 0)
             throw new InvalidOperationException(Decode(message));
         return output;

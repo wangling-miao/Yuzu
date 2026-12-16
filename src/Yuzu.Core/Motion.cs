@@ -9,22 +9,35 @@ public readonly record struct Arm(float Lift, float Upper, float Lower, float Re
     public Arm Reflect() => this with { Upper = -Upper, Lower = -Lower };
 }
 
+// Unlike the screen-space arms, the asymmetric shapes here use the avatar's
+// anatomical side, the same side indicated by the glTF morph name.
+public readonly record struct LipPose(float Funnel, float Pucker, float StretchLeft, float StretchRight, float Close)
+{
+    public LipPose Reflect() => this with { StretchLeft=StretchRight, StretchRight=StretchLeft };
+    public float Stretch => (StretchLeft+StretchRight)*.5f;
+    public float Max => Math.Max(Math.Max(Funnel,Pucker),Math.Max(Math.Max(StretchLeft,StretchRight),Close));
+}
+
 public readonly record struct Rig(float Yaw, float Pitch, float Roll, float LeftEye, float RightEye,
-                                  float Jaw, float Smile, Arm Left, Arm Right)
+                                  float Jaw, float Smile, Arm Left, Arm Right, LipPose Lips=default)
 {
     public static Rig Neutral => new(0,0,0,0,0,0,0,Arm.Rest(-1),Arm.Rest(1));
-    public Rig Reflect() => new(-Yaw,Pitch,-Roll,RightEye,LeftEye,Jaw,Smile,Right.Reflect(),Left.Reflect());
+    public Rig Reflect() => new(-Yaw,Pitch,-Roll,RightEye,LeftEye,Jaw,Smile,Right.Reflect(),Left.Reflect(),Lips.Reflect());
 }
 
 public sealed record Neutral(
     float Yaw = 0, float Pitch = 0, float Roll = 0, float BlinkL = 0, float BlinkR = 0,
     float Jaw = 0, float Smile = 0, float ShoulderL = .66f, float ShoulderR = .66f,
-    float ArmL = 12, float ArmR = -12, bool ElbowsCalibrated = false)
+    float ArmL = 12, float ArmR = -12, bool ElbowsCalibrated = false, LipInput Lips = default)
 {
     public bool Valid => Math.Abs(Yaw) <= 85 && Math.Abs(Pitch) <= 85 && Math.Abs(Roll) <= 85 &&
         BlinkL is >= 0 and < .6f && BlinkR is >= 0 and < .6f && Jaw is >= 0 and <= 1 &&
         Smile is >= 0 and <= 1 && ShoulderL is > 0 and < 2 && ShoulderR is > 0 and < 2 &&
-        Math.Abs(ArmL) <= 60 && Math.Abs(ArmR) <= 60;
+        Math.Abs(ArmL) <= 60 && Math.Abs(ArmR) <= 60 &&
+        Lips.Funnel is >=0 and <=1 && Lips.Pucker is >=0 and <=1 &&
+        Lips.StretchLeft is >=0 and <=1 && Lips.StretchRight is >=0 and <=1 &&
+        Lips.Close is >=0 and <=1 && Lips.Press is >=0 and <=1 &&
+        Lips.Width is >=0 and <=1 && Lips.Gap is >=0 and <=1;
 }
 
 public static class Motion
@@ -45,6 +58,37 @@ public static class Motion
     static float Clamp(float x, float magnitude) => Math.Clamp(x,-magnitude,magnitude);
     static float Signal(float value, float rest, float margin, float scale) =>
         Math.Clamp((value-rest-margin)/Math.Max(.13f,scale-rest*.5f),0,1);
+
+    // Continuous visual articulation, not an audio phoneme classifier. Center
+    // every independent input on the user's neutral pose. A jaw-open score on
+    // its own cannot distinguish a narrow O from an open A or a closed pout.
+    static (float jaw,float smile,LipPose lips) Articulate(Observation face, Neutral zero)
+    {
+        var m=face.Lips;
+        var n=zero.Lips;
+        float U(float value)=>Math.Clamp(value,0,1);
+        float jaw=Signal(face.Jaw,zero.Jaw,.032f,.70f);
+        float smile=Signal(face.Smile,zero.Smile,.055f,.74f);
+        bool measured=m.Width>.12f && n.Width>.12f;
+        float width=measured?m.Width/n.Width:1;
+        float opening=measured?U((m.Gap-n.Gap-.009f)/.26f):jaw;
+        float frontal=U(1-(Math.Abs(face.Yaw-zero.Yaw)-17)/25);
+        float narrow=U((.92f-width)/.29f)*frontal;
+        float wide=U((width-1.055f)/.30f)*frontal;
+        float round=Math.Max(Signal(m.Pucker,n.Pucker,.06f,.79f),.82f*narrow);
+        float funnel=Math.Max(Signal(m.Funnel,n.Funnel,.04f,.53f),round*U(1.64f*opening));
+        float pucker=round*(1-funnel);
+        float stretch(float x,float rest) => Math.Max(Signal(x,rest,.03f,.57f),wide*.72f)*
+            (1-.87f*Math.Max(round,funnel));
+        float close=Math.Max(Signal(m.Close,n.Close,.035f,.56f),Signal(m.Press,n.Press,.045f,.48f));
+        // A brief bilabial press can coincide with a residual jaw score. Use
+        // the measured aperture to suppress implausible open+closed mixtures.
+        close*=1-U(opening*2.6f);
+        jaw=(.45f*jaw+.55f*opening)*(1-close)*(1-.24f*pucker);
+        smile*=1-.8f*Math.Max(round,funnel);
+        return (jaw,smile,new(funnel,pucker,stretch(m.StretchLeft,n.StretchLeft),
+            stretch(m.StretchRight,n.StretchRight),close));
+    }
 
     static Arm Solve(Joint shoulder, Joint elbow, Joint wrist, float span, Joint nose,
                      float neutralHeight, float neutralAngle, int side)
@@ -77,14 +121,14 @@ public static class Motion
         var rig=Rig.Neutral;
         if (face.Seen)
         {
+            var mouth=Articulate(face,zero);
             rig=rig with {
                 Yaw=Clamp(face.Yaw-zero.Yaw,46),
                 Pitch=Clamp(face.Pitch-zero.Pitch,30),
                 Roll=Clamp(face.Roll-zero.Roll,40),
                 LeftEye=Signal(face.BlinkRight,zero.BlinkR,.055f,.54f),
                 RightEye=Signal(face.BlinkLeft,zero.BlinkL,.055f,.54f),
-                Jaw=Signal(face.Jaw,zero.Jaw,.035f,.68f),
-                Smile=Signal(face.Smile,zero.Smile,.04f,.63f)
+                Jaw=mouth.jaw, Smile=mouth.smile, Lips=mouth.lips
             };
         }
         if (pose.Seen && pose.ShoulderL.Visible && pose.ShoulderR.Visible &&
@@ -124,9 +168,14 @@ public sealed class Smoother
         Arm A(Arm a,Arm b) => new(F(a.Lift,b.Lift,110),angle(a.Upper,b.Upper),
                                    angle(a.Lower,b.Lower),F(a.Reach,b.Reach,110));
         float head=f.Seen?62:145;
+        float tau=f.Seen?44:86;
+        var p0=current.Lips; var p1=goal.Lips;
+        var lips=new LipPose(F(p0.Funnel,p1.Funnel,tau),F(p0.Pucker,p1.Pucker,tau),
+            F(p0.StretchLeft,p1.StretchLeft,tau),F(p0.StretchRight,p1.StretchRight,tau),
+            F(p0.Close,p1.Close,tau));
         return current=new(F(current.Yaw,goal.Yaw,head), F(current.Pitch,goal.Pitch,head),
             F(current.Roll,goal.Roll,head),eye(current.LeftEye,goal.LeftEye),eye(current.RightEye,goal.RightEye),
-            F(current.Jaw,goal.Jaw,46),F(current.Smile,goal.Smile,98),A(current.Left,goal.Left),A(current.Right,goal.Right));
+            F(current.Jaw,goal.Jaw,tau),F(current.Smile,goal.Smile,82),A(current.Left,goal.Left),A(current.Right,goal.Right),lips);
     }
 }
 
@@ -187,7 +236,7 @@ public sealed class Calibration
         var al=Motion.Angle(p.ShoulderL,p.ElbowL); var ar=Motion.Angle(p.ShoulderR,p.ElbowR);
         bool elbows=p.ElbowL.Visible && p.ElbowR.Visible && Math.Abs(al)<60 && Math.Abs(ar)<60;
         var entry=new Neutral(f.Yaw,f.Pitch,f.Roll,f.BlinkLeft,f.BlinkRight,f.Jaw,f.Smile,
-            (p.ShoulderL.Y-nose.Y)/span,(p.ShoulderR.Y-nose.Y)/span,elbows?al:12,elbows?ar:-12,elbows);
+            (p.ShoulderL.Y-nose.Y)/span,(p.ShoulderR.Y-nose.Y)/span,elbows?al:12,elbows?ar:-12,elbows,f.Lips);
         if (!entry.Valid) { Hint="请稍微后退，让肩膀和脸清晰可见。"; return null; }
         if (lastPose>=0 && pose.Time-lastPose>1000) samples.Clear();
         lastFace=face.Time; lastPose=pose.Time;
@@ -198,6 +247,9 @@ public sealed class Calibration
         bool arm=samples.Count(s=>s.ElbowsCalibrated)>Needed/2;
         return new(Median(s=>s.Yaw),Median(s=>s.Pitch),Median(s=>s.Roll),Median(s=>s.BlinkL),Median(s=>s.BlinkR),
             Median(s=>s.Jaw),Median(s=>s.Smile),Median(s=>s.ShoulderL),Median(s=>s.ShoulderR),
-            arm?Median(s=>s.ArmL):12,arm?Median(s=>s.ArmR):-12,arm);
+            arm?Median(s=>s.ArmL):12,arm?Median(s=>s.ArmR):-12,arm,
+            new(Median(s=>s.Lips.Funnel),Median(s=>s.Lips.Pucker),Median(s=>s.Lips.StretchLeft),
+                Median(s=>s.Lips.StretchRight),Median(s=>s.Lips.Close),Median(s=>s.Lips.Press),
+                Median(s=>s.Lips.Width),Median(s=>s.Lips.Gap)));
     }
 }

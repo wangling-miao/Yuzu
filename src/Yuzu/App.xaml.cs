@@ -46,13 +46,7 @@ public partial class App : Application
                 await RunSmokeAsync(reports!,Path.GetFullPath(e.Args[2]));
                 return;
             }
-            if (e.Args.Contains("--demo")) await ShowPetAsync(false);
-            else if (runtime.Prefs.Usable)
-            {
-                await ShowPetAsync(false);
-                if (runtime.Prefs.StartTracking) await ToggleAsync();
-            }
-            else await ConfigureAsync();
+            await StartForUserAsync(e.Args.Contains("--demo"));
         }
         catch(Exception ex)
         {
@@ -61,6 +55,17 @@ public partial class App : Application
             await QuitAsync(1);
         }
     }
+    async Task StartForUserAsync(bool demo)
+    {
+        if(demo) await ShowPetAsync(false);
+        else if (runtime.Prefs.Usable)
+        {
+            await ShowPetAsync(false);
+            if (runtime.Prefs.StartTracking) await ToggleAsync();
+        }
+        else await ConfigureAsync();
+    }
+
     void BuildMenu()
     {
         menu.Items.Add(status);
@@ -72,6 +77,8 @@ public partial class App : Application
         var examples=new Forms.ToolStripMenuItem("示例角色");
         foreach(string name in new[]{"Mint","Orbit"})
             examples.DropDownItems.Add(name,null,(_,_)=>ChangeModel(Runtime.Bundled(name)));
+        examples.DropDownItems.Add(new Forms.ToolStripSeparator());
+        examples.DropDownItems.Add("示例与许可…",null,(_,_)=>ExampleInfo.Open((Window?)wizard??pet));
         menu.Items.Add(examples);
         menu.Items.Add(pin);
         pin.Click+=(_,_)=>{ if(pet==null)return; pet.Topmost=!pet.Topmost; SaveWindow(); };

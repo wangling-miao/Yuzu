@@ -1,5 +1,4 @@
 using System.Numerics;
-using Expression = Yuzu.Core.Expression;
 using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
 
@@ -60,12 +59,7 @@ internal sealed class ModelView : ICharacter
                 bool changed=!initialized;
                 for (int k=0;k<part.Shapes.Length;k++)
                 {
-                    float value=part.Shapes[k].Channel switch
-                    {
-                        Expression.Jaw=>rig.Jaw, Expression.LeftBlink=>rig.RightEye,
-                        Expression.RightBlink=>rig.LeftEye, Expression.Blink=>Math.Max(rig.LeftEye,rig.RightEye),
-                        _=>rig.Smile
-                    };
+                    float value=asset.Weight(part.Shapes[k].Channel);
                     if (Math.Abs(d.Mix[k]-value)>.002f) { changed=true; d.Mix[k]=value; }
                 }
                 if (!changed) continue;

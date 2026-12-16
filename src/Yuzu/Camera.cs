@@ -47,30 +47,61 @@ internal sealed class Camera : ICamera
             Width=(uint)Math.Max(2,(int)(format.Width*ratio)&~1),
             Height=(uint)Math.Max(2,(int)(format.Height*ratio)&~1)
         };
-        MediaFrameReader next;
-        try { next=await c.CreateFrameReaderAsync(source,MediaEncodingSubtypes.Bgra8,output); }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or System.Runtime.InteropServices.COMException)
+        // Request a small BGRA frame first. Some sensor drivers reject resizing
+        // or conversion only at StartAsync, so retry format failures there too.
+        for (int mode=0;mode<3;mode++)
         {
             cancellation.ThrowIfCancellationRequested();
-            // Some USB drivers cannot resize. Request their native size.
-            next=await c.CreateFrameReaderAsync(source,MediaEncodingSubtypes.Bgra8);
-        }
-        if (closed || cancellation.IsCancellationRequested)
-        {
+            if (closed) throw new OperationCanceledException(cancellation);
+            MediaFrameReader next;
+            try
+            {
+                next=mode switch
+                {
+                    0=>await c.CreateFrameReaderAsync(source,MediaEncodingSubtypes.Bgra8,output),
+                    1=>await c.CreateFrameReaderAsync(source,MediaEncodingSubtypes.Bgra8),
+                    _=>await c.CreateFrameReaderAsync(source)
+                };
+            }
+            catch(Exception ex) when (mode<2 && ex is ArgumentException or NotSupportedException or System.Runtime.InteropServices.COMException)
+            {
+                continue;
+            }
+            if (closed || cancellation.IsCancellationRequested)
+            {
+                next.Dispose();
+                throw new OperationCanceledException(cancellation);
+            }
+            reader=next;
+            next.AcquisitionMode=MediaFrameReaderAcquisitionMode.Realtime;
+            next.FrameArrived+=Arrived;
+            var status=await next.StartAsync();
+            if (status==MediaFrameReaderStartStatus.Success) return;
+            if (closed || cancellation.IsCancellationRequested) throw new OperationCanceledException(cancellation);
+            if (status!=MediaFrameReaderStartStatus.OutputFormatNotSupported || mode==2)
+                throw new InvalidOperationException($"设备可能被占用或格式不支持 ({status})。");
+            next.FrameArrived-=Arrived;
+            reader=null;
             next.Dispose();
-            throw new OperationCanceledException(cancellation);
         }
-        reader=next;
-        next.AcquisitionMode=MediaFrameReaderAcquisitionMode.Realtime;
-        next.FrameArrived+=Arrived;
-        var status=await next.StartAsync();
-        if (status!=MediaFrameReaderStartStatus.Success)
-            throw new InvalidOperationException($"设备可能被占用或格式不支持 ({status})。");
     }
 
     void CaptureFailed(MediaCapture sender, MediaCaptureFailedEventArgs args)
     {
         if (!closed) failed?.Invoke(new System.Runtime.InteropServices.COMException(args.Message,unchecked((int)args.Code)));
+    }
+
+    internal static VideoFrame Copy(SoftwareBitmap bitmap,long timestamp)
+    {
+        using var converted=bitmap.BitmapPixelFormat==BitmapPixelFormat.Bgra8 ? null
+            : SoftwareBitmap.Convert(bitmap,BitmapPixelFormat.Bgra8,BitmapAlphaMode.Ignore);
+        var f=new VideoFrame(bitmap.PixelWidth,bitmap.PixelHeight,timestamp);
+        try
+        {
+            (converted??bitmap).CopyToBuffer(f.Bytes.AsBuffer(0,f.ByteCount));
+            return f;
+        }
+        catch { f.Dispose(); throw; }
     }
 
     void Arrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
@@ -81,10 +112,7 @@ internal sealed class Camera : ICamera
             using var reference=sender.TryAcquireLatestFrame();
             using var bitmap=reference?.VideoMediaFrame?.SoftwareBitmap;
             if (bitmap==null) return;
-            using var converted=bitmap.BitmapPixelFormat==BitmapPixelFormat.Bgra8 ? null
-                : SoftwareBitmap.Convert(bitmap,BitmapPixelFormat.Bgra8,BitmapAlphaMode.Ignore);
-            using var f=new VideoFrame(bitmap.PixelWidth,bitmap.PixelHeight,Environment.TickCount64);
-            (converted??bitmap).CopyToBuffer(f.Bytes.AsBuffer(0,f.ByteCount));
+            using var f=Copy(bitmap,Environment.TickCount64);
             if (!closed) receive?.Invoke(f);
         }
         catch (Exception ex) { if (!closed) failed?.Invoke(ex); }

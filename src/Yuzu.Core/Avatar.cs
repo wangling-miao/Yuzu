@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Yuzu.Core;
 
-public enum Expression { LeftBlink, RightBlink, Blink, Jaw, Smile }
+public enum Expression { LeftBlink, RightBlink, Blink, Jaw, Smile, Funnel, Pucker, StretchLeft, StretchRight, Stretch, Close }
 public sealed record Surface(Vector4 Tint, byte[]? Image, Vector2[]? UV, Vector4[]? Colors, bool Unlit, float AlphaCutoff)
 {
     // glTF RGB factors and vertex colors are linear. Texture RGB is decoded
@@ -28,15 +28,31 @@ public sealed class Avatar
     public float Height { get; }
     public float Span { get; }
     public IReadOnlyDictionary<string,int> Bones => bones;
-    public bool HasSmile => Parts.Any(p=>p.Shapes.Any(s=>s.Channel==Expression.Smile));
-    public bool IndependentBlink => Parts.Any(p=>p.Shapes.Any(s=>s.Channel==Expression.LeftBlink)) &&
-                                    Parts.Any(p=>p.Shapes.Any(s=>s.Channel==Expression.RightBlink));
+    readonly HashSet<Expression> channels;
+    public bool HasSmile => channels.Contains(Expression.Smile);
+    public bool IndependentBlink => channels.Contains(Expression.LeftBlink) && channels.Contains(Expression.RightBlink);
+    bool SeparateStretch => channels.Contains(Expression.StretchLeft) && channels.Contains(Expression.StretchRight);
+    public bool Supports(Expression channel) => channels.Contains(channel);
+    public string MouthSummary
+    {
+        get
+        {
+            var names=new List<string>{"张合"};
+            if(Supports(Expression.Funnel)) names.Add("圆唇");
+            if(Supports(Expression.Pucker)) names.Add("噘嘴");
+            if(SeparateStretch || Supports(Expression.Stretch)) names.Add("横拉");
+            if(Supports(Expression.Close)) names.Add("闭唇");
+            if(HasSmile) names.Add("微笑");
+            return string.Join("、",names);
+        }
+    }
 
     readonly Dictionary<string,int> bones;
     readonly Matrix4x4[] rest, delta, world;
     readonly int[] parents,order;
     readonly bool[] driven;
-    readonly float[] mix=new float[5];
+    readonly float[] mix=new float[Enum.GetValues<Expression>().Length];
+    public float Weight(Expression expression) => mix[(int)expression];
     const float Rad=MathF.PI/180;
     public Matrix4x4 Transform(int node) => world[node];
     public Vector3 JointPosition(string name) => world[bones[name]].Translation;
@@ -62,7 +78,7 @@ public sealed class Avatar
             if (!(Vector3.Distance(a,b)>.00001f && Vector3.Distance(b,c)>.00001f))
                 throw new InvalidDataException("手臂骨骼长度为零。");
         }
-        var channels=parts.SelectMany(p=>p.Shapes).Select(s=>s.Channel).ToHashSet();
+        channels=parts.SelectMany(p=>p.Shapes).Select(s=>s.Channel).ToHashSet();
         if (!channels.Contains(Expression.Jaw) || !(channels.Contains(Expression.Blink) || IndependentBlink))
             throw new InvalidDataException("找不到眼睛闭合与张嘴的形态键。需要 blink 或左右 blink，以及 jawOpen 或 aa。");
         var shoulders=(Bind("leftUpperArm")+Bind("rightUpperArm"))/2;
@@ -129,9 +145,16 @@ public sealed class Avatar
         }
         mix[(int)Expression.LeftBlink]=rig.RightEye;
         mix[(int)Expression.RightBlink]=rig.LeftEye;
-        mix[(int)Expression.Blink]=Math.Max(rig.LeftEye,rig.RightEye);
+        mix[(int)Expression.Blink]=IndependentBlink?0:Math.Max(rig.LeftEye,rig.RightEye);
         mix[(int)Expression.Jaw]=rig.Jaw;
         mix[(int)Expression.Smile]=rig.Smile;
+        var mouth=rig.Lips;
+        mix[(int)Expression.Funnel]=mouth.Funnel;
+        mix[(int)Expression.Pucker]=mouth.Pucker;
+        mix[(int)Expression.Close]=mouth.Close;
+        mix[(int)Expression.StretchLeft]=mouth.StretchLeft;
+        mix[(int)Expression.StretchRight]=mouth.StretchRight;
+        mix[(int)Expression.Stretch]=SeparateStretch?0:(mouth.StretchLeft+mouth.StretchRight)*.5f;
     }
 
     public Vector3[] Vertices(Part part)

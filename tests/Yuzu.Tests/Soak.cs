@@ -39,6 +39,8 @@ internal static class Soak
         var face=new Meter(Pipeline.Face,models);
         var body=new Meter(Pipeline.Pose,models);
         var smoother=new Smoother();
+        var calibration=new Calibration();
+        bool calibrated=false;
         var zero=new Neutral(Smile:.5f);
         int offered=0,loss=0,recovery=0,actions=0,lastLoss=-1,lastRecovery=-1,lastAction=-1,report=0;
         var watch=Stopwatch.StartNew();
@@ -58,6 +60,12 @@ internal static class Soak
                 Buffer.BlockCopy(template.Bytes,0,f.Bytes,0,f.ByteCount);
                 a.Offer(f); b.Offer(f); offered++;
                 if(!a.State.Ready || !b.State.Ready) throw new InvalidOperationException(a.State.Error??b.State.Error);
+                if(!calibrated && phase<3000 && calibration.Add(a.Latest,b.Latest,now) is { Valid:true } sample)
+                {
+                    calibrated=true;
+                    zero=sample;
+                    Console.WriteLine($"PASS calibrated real face and pose at {ms}ms");
+                }
                 var rig=smoother.At(now,a.Latest,b.Latest,zero,false);
                 if(phase is >6200 and <7400 && lastAction!=period && rig.RightEye>.5 && rig.Right.Upper>50 && rig.Jaw>.5)
                     { actions++;lastAction=period; }
@@ -78,6 +86,7 @@ internal static class Soak
         body.Summarize(watch.Elapsed.TotalSeconds);
         int cycles=seconds/12;
         Console.WriteLine($"duration={watch.Elapsed.TotalSeconds:F2}s, input={offered}, action={actions}/{cycles}, neutral={loss}/{cycles}, reacquired={recovery}/{cycles}");
+        if(!calibrated) throw new InvalidOperationException("no calibration within initial neutral periods");
         if(actions<cycles || loss<cycles || recovery<cycles) throw new InvalidOperationException("missed one or more cycles");
         Console.WriteLine("PASS actual CPU inference endurance (synthetic input only)");
     }

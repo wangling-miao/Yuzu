@@ -26,6 +26,7 @@ public partial class Setup : Window
     string cameraId="";
     public bool Entered {get;private set;}
     public bool OfflineMode {get;private set;}
+    internal Rig LastPose {get;private set;}
     internal bool Busy=>preparing;
     internal int CurrentStep=>step;
     internal bool Calibrated=>verified;
@@ -70,8 +71,7 @@ public partial class Setup : Window
             choice=choice with { AvatarPath=path==Runtime.DefaultModel?"":path };
             modelOk=true;
             if(!characters.Contains(path)) characters.Add(path);
-            CharacterDetail.Text=$"{model.Title}   ·   {(model.IndependentBlink?"独立眨眼":"双眼同步")}   ·   张嘴"+
-                (model.HasSmile?"   ·   微笑":"   ·   无微笑形态键");
+            CharacterDetail.Text=$"{(model.IndependentBlink?"独立眨眼":"双眼同步")}   ·   {model.MouthSummary}";
             StageCaption.Text=model.Title;
             UpdateMessage("");
         }
@@ -349,6 +349,7 @@ public partial class Setup : Window
         try { Process.Start(new ProcessStartInfo(url){UseShellExecute=true}); }
         catch(Exception e) { UpdateMessage(url+"  ·  "+e.Message); }
     }
+    void Examples(object sender,RoutedEventArgs e)=>ExampleInfo.Open(this);
     void PrivacySettings(object sender,RoutedEventArgs e)=>Link("ms-settings:privacy-webcam");
     void Drivers(object sender,RoutedEventArgs e)=>Link("https://www.intel.com/content/www/us/en/download/794734/intel-npu-driver-windows.html");
     void License(object sender,RoutedEventArgs e)=>Link("https://www.ultralytics.com/license");
@@ -362,7 +363,8 @@ public partial class Setup : Window
         long now=Environment.TickCount64;
         var s=runtime.Session;
         bool active=(step is 3 or 4) && s?.BothReady==true;
-        Stage.Set(runtime.Pose(now,choice),now*.001,!active);
+        var pose=LastPose=runtime.Pose(now,choice);
+        Stage.Set(pose,now*.001,!active);
         if(s==null || step is not (1 or 3 or 4)) return;
         using var frame=s.TakePreview();
         if (frame!=null)
@@ -398,6 +400,12 @@ public partial class Setup : Window
         }
         if(step==3) Tracking.Text=info;
         else FinalState.Text=info+"\n"+(choice.Zero.ElbowsCalibrated?"手臂已校准":"手肘未同时入镜，手臂使用默认中立角度。");
+        if (step==4)
+        {
+            var lips=pose.Lips;
+            MouthState.Text=face?$"口型信号    张开 {pose.Jaw:P0}    圆唇 {lips.Funnel:P0}    噘嘴 {lips.Pucker:P0}\n"+
+                $"横拉 {lips.Stretch:P0}    压唇 {lips.Close:P0}    微笑 {pose.Smile:P0}":"等待面部重新入镜";
+        }
         if (calibration==null || step!=3) return;
         var result=calibration.Add(f,p,now);
         Samples.Value=calibration.Count;

@@ -6,7 +6,8 @@ namespace Yuzu.Tests;
 // photograph or recorded inference result is used by this fixture.
 static class Synthetic
 {
-    public static VideoFrame Draw(float lift=0, float shut=0, float jaw=0, float roll=0)
+    public static VideoFrame Draw(float lift=0, float shut=0, float jaw=0, float roll=0, float? leftBlink=null, float? rightBlink=null,
+                                  float mouthWidth=1, float compression=0,float smile=0)
     {
         var f=new VideoFrame(640,480,Environment.TickCount64);
         var pixels=f.Bytes;
@@ -72,14 +73,15 @@ static class Synthetic
         for(int s=-1;s<=1;s+=2)
         {
             double x=s*29;
+            float closed=(s>0?leftBlink:rightBlink)??shut;
             Face(x,-7,26,18,0xa26852,0,.2,1);
             Face(x,-20,21,4,0x563024,s*-.11,.35,.5);
-            Face(x,-4,17,1.5+6*(1-shut),0x492d26,-s*.06,.2);
-            if(shut<.8)
+            Face(x,-4,17,1.5+6*(1-closed),0x492d26,-s*.06,.2);
+            if(closed<.8)
             {
-                Face(x,-3,15,6*(1-shut),0xf6ede5,-s*.06,.22);
-                Face(x,-3,6.6,6.6*(1-shut),0x473126,0,.6);
-                Face(x,-4,3.5,4*(1-shut),0x181614);
+                Face(x,-3,15,6*(1-closed),0xf6ede5,-s*.06,.22);
+                Face(x,-3,6.6,6.6*(1-closed),0x473126,0,.6);
+                Face(x,-4,3.5,4*(1-closed),0x181614);
                 Face(x-2,-6,1.7,1.6,0xffffff);
             }
             Face(s*41,23,20,13,0xe39682,0,.07,1);
@@ -89,10 +91,13 @@ static class Synthetic
         Face(0,24,14,7,0xb9755c,0,.35,.4);
         Face(-2,21,8,6,0xf3b697,0,.5,.4);
         for(int s=-1;s<=1;s+=2) Face(8*s,26,4,2,0x67392e,0,.15,.5);
-        Face(0,47+jaw*7,28,7+jaw*15,0xbc665f,0,.3,.46);
-        Face(0,46+jaw*7,25,1.5+jaw*14,0x532728,0,.3);
-        if(jaw>.5) Face(0,46,20,3,0xf4ded3,0,.3);
-        Face(0,53+jaw*20,17,3,0xeea096,0,.15,.7);
+        Face(0,47+jaw*7,28*mouthWidth,7+jaw*15-compression*4,0xbc665f,0,.3,.46);
+        Face(0,46+jaw*7,25*mouthWidth,1.5+jaw*14-compression*.65,0x532728,0,.3);
+        if(jaw>.5) Face(0,46,20*mouthWidth,3,0xf4ded3,0,.3);
+        if(compression<.5) Face(0,53+jaw*20,17*mouthWidth,3,0xeea096,0,.15,.7);
+        if(smile>0)
+            for(int s=-1;s<=1;s+=2)
+                Face(s*23*mouthWidth,44+jaw*4-smile*2,12*mouthWidth,2.7,0x6c2f2f,-s*.57*smile,.22);
         return f;
     }
 }

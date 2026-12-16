@@ -10,7 +10,7 @@
 - [MediaPipe FaceMesh V2](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf) 输出 478 个面部关键点。
 - [MediaPipe Blendshape V2](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Blendshape%20V2.pdf) 输出 52 个表情系数。
 
-输入点顺序取自 [MediaPipe 的模型接口](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/cc/vision/face_landmarker/face_blendshapes_graph.cc)，Copyright 2023 The MediaPipe Authors。保留的部分仅为模型输入索引表，已独立实现采样、推理和映射。见 [Apache 2.0 全文](docs/Apache-2.0.txt)。
+输入点顺序取自 [MediaPipe 的模型接口](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/cc/vision/face_landmarker/face_blendshapes_graph.cc)，Copyright 2023 The MediaPipe Authors。保留的部分仅为模型输入索引表，已独立实现采样、推理和映射。视觉口型与眨眼的系数顺序按 [Face Landmarker 官方 Blendshapes 枚举](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/python/vision/face_landmarker.py) 核对。见 [Apache 2.0 全文](docs/Apache-2.0.txt)。
 
 ## 上半身模型
 
@@ -27,4 +27,4 @@
 
 ## 原创资源
 
-Mint 和 Orbit 是本工程独立创作的两个测试角色。它们由 tools/make_examples.py 的程序几何生成，没有使用第三方角色网格或贴图。生成的两份示例角色采用 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。此条仅适用于示例角色。应用图标来自本工程独立绘制的柑橘图案。用户通过本地文件选择器导入的其他模型均遵照其各自的授权。
+Mint 和 Orbit 是本工程独立创作的两个测试角色。[示例信息](docs/EXAMPLES.md)和 [CC0 1.0 正文](docs/CC0-1.0.txt)随包提供。它们由 tools/make_examples.py 的程序几何生成，没有使用第三方角色网格或贴图。生成的两份示例角色采用 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。此条仅适用于示例角色。应用图标来自本工程独立绘制的柑橘图案。用户通过本地文件选择器导入的其他模型均遵照其各自的授权。

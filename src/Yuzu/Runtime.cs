@@ -22,7 +22,7 @@ internal sealed class Runtime : IDisposable
     public static string ModelPath(Preferences prefs) => string.IsNullOrEmpty(prefs.AvatarPath)?DefaultModel:prefs.AvatarPath;
     public Runtime(string? data=null)
     {
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("Yuzu-Desktop/0.1");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("Yuzu-Desktop/0.2");
         DataPath=data??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"YuzuDesktopPet");
         settings=Path.Combine(DataPath,"settings.json");
         Prefs=Preferences.Load(settings);

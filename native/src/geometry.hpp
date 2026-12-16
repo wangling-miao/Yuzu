@@ -113,6 +113,23 @@ inline void expression(const float* b,yz_result& o) {
     o.jaw=unit(b[25]); o.smile=unit((b[44]+b[45])*.5f);
 }
 
+// The 52 MediaPipe blendshape labels have fixed, anatomical L/R semantics.
+// Width and opening stay comparable when the face moves closer to the lens.
+inline yz_lips lip_signals(const float* b,const std::array<V3,478>& mesh) {
+    auto distance=[&](int i,int j) {
+        auto d=mesh[i]-mesh[j];
+        return std::hypot(d.x,d.y,d.z);
+    };
+    float span=distance(33,263);
+    yz_lips out{unit(b[32]),unit(b[38]),unit(b[46]),unit(b[47]),unit(b[27]),
+                unit(.5f*(b[36]+b[37])),0,0};
+    if (span>=8) {
+        out.width=unit(distance(61,291)/span);
+        out.gap=unit(distance(13,14)/span);
+    }
+    return out;
+}
+
 // YOLO11n-Pose [1,56,8400]. Decoded coordinates, no embedded NMS.
 // One subject only. Prefer high confidence shoulders close to the centre.
 inline void pose(const float* out,const Frame& frame,yz_result& o) {

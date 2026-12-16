@@ -11,6 +11,7 @@
 using namespace yz;
 namespace fs=std::filesystem;
 static_assert(sizeof(yz_result)==120 && offsetof(yz_result,nose)==36);
+static_assert(sizeof(yz_sample)==152 && offsetof(yz_sample,lips)==120);
 
 namespace {
 void write_text(char* dst,uint32_t cap,const std::string& s) {
@@ -98,7 +99,7 @@ struct yz_engine {
         }
     }
 
-    void run(const Frame& f,yz_result& o) {
+    void run(const Frame& f,yz_result& o,yz_lips& lips) {
         const auto image=Square::fit(f);
         if (kind==YUZU_POSE) {
             sample<yolo_side,true>(f,image,primary.input(),114,1.f/255,0);
@@ -129,6 +130,7 @@ struct yz_engine {
         }
         blend.infer();
         expression(blend.output(),found);
+        lips=lip_signals(blend.output(),landmarks);
         // A narrow speaking motion may have a weak jaw score. Combine it with
         // the measured inner-lip gap; normalize by lip width to cancel distance.
         auto length=[&](int a,int b) {
@@ -169,14 +171,26 @@ int yz_create(uint32_t abi,int kind,const char* device,const char* path,yz_engin
         *out=engine.release();
     });
 }
-int yz_run(yz_engine* handle,const uint8_t* data,uint32_t bytes,int w,int h,int stride,
-           yz_result* result,uint32_t size,char* msg,uint32_t cap) {
+uint32_t yz_sample_bytes() { return sizeof(yz_sample); }
+int yz_run_with_lips(yz_engine* handle,const uint8_t* data,uint32_t bytes,int w,int h,int stride,
+                     yz_sample* result,uint32_t size,char* msg,uint32_t cap) {
     return guarded(msg,cap,[&]{
-        check(result && size==sizeof(yz_result),"result layout mismatch");
+        check(result && size==sizeof(yz_sample),"result layout mismatch");
         *result={};
         check(handle && data && w>0 && h>0 && w<=8192 && h<=8192 && stride>=4*w &&
               uint64_t(h-1)*stride+uint64_t(w)*4<=bytes,"invalid BGRA frame");
-        handle->run({data,w,h,stride},*result);
+        handle->run({data,w,h,stride},result->tracking,result->lips);
     });
+}
+int yz_run(yz_engine* handle,const uint8_t* data,uint32_t bytes,int w,int h,int stride,
+           yz_result* result,uint32_t size,char* msg,uint32_t cap) {
+    if (!result || size!=sizeof(yz_result)) {
+        write_text(msg,cap,"result layout mismatch");
+        return 1;
+    }
+    yz_sample extended{};
+    int status=yz_run_with_lips(handle,data,bytes,w,h,stride,&extended,sizeof(extended),msg,cap);
+    *result=extended.tracking;
+    return status;
 }
 void yz_destroy(yz_engine* handle) { delete handle; }

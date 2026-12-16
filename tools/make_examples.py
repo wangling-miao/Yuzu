@@ -28,8 +28,11 @@ class Model:
         self.robot = robot
         self.data = bytearray()
         self.doc = {
-            "asset": {"version":"2.0", "generator":"Yuzu original example builder",
-                      "copyright":"Original Yuzu example • CC0-1.0"},
+            "asset": {"version":"2.0", "generator":"Yuzu original example builder 1.1.0",
+                      "copyright":"Yuzu project • OpenAI Codex • CC0-1.0",
+                      "extras":{"title":"Orbit" if robot else "Mint","version":"1.1.0",
+                                "license":"https://creativecommons.org/publicdomain/zero/1.0/",
+                                "source":"https://github.com/wangling-miao/anime-desktop-pet/blob/main/tools/make_examples.py"}},
             "scene":0, "scenes":[{"nodes":[0]}], "nodes":[], "meshes":[],
             "materials":[], "bufferViews":[], "accessors":[]}
         self.ids, self.origins, self.colors = {}, {}, {}
@@ -279,7 +282,12 @@ def draw(robot,path):
     m.node(lip,h,(0,0,0))
     m.targets[lip]={
         "aa" if robot else "jawOpen":lambda x,y,z:(0,4.29*(y+.528)-.016,0),
-        "happy" if robot else "mouthSmile":lambda x,y,z:(x*.48,.097*(abs(x)/.157)**1.55,0)}
+        "happy" if robot else "mouthSmile":lambda x,y,z:(x*.28,.081*(abs(x)/.157)**1.55,0),
+        "mouthFunnel":lambda x,y,z:(-.34*x,1.08*(y+.528),.032),
+        "mouthPucker":lambda x,y,z:(-.53*x,.18*(y+.528),.067),
+        "mouthStretchLeft" if not robot else "mouthStretch.L":lambda x,y,z:(.40*max(x,0),-.13*(y+.528),.005),
+        "mouthStretchRight" if not robot else "mouthStretch.R":lambda x,y,z:(.40*min(x,0),-.13*(y+.528),.005),
+        "mouthClose":lambda x,y,z:(.06*x,-.67*(y+.528),.005)}
     z=.887 if robot else .754
     oval(lip,"80FCF0" if robot else "793337",(0,-.528,z),(.152,.031,.019))
     oval(lip,"CAFFFF" if robot else "F89491",(0,-.542,z+.016),(.093,.011,.013))
