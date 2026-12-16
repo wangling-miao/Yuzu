@@ -1,6 +1,6 @@
 # 来源和使用边界
 
-这是个人私有的本地试用工程。没有发布到公共仓库，没有购买商业许可证。项目本身的外部分发授权由权利人决定。下列第三方许可独立适用。请勿把私有仓库、格式转换或单独下载权重理解为可以任意闭源销售的授权。
+Yuzu 本身使用 [AGPL-3.0-only](LICENSE)。应用、测试、原生推理代码、打包脚本、原创图标及文档与正式版本对应的源码均在 [Yuzu 项目](https://github.com/wangling-miao/Yuzu) 提供。二进制包的 SOURCE.txt 指向构建提交。下列独立组件保留自己的许可及声明，许可不延伸到用户选取的外部角色。
 
 ## 面部模型与索引
 
@@ -18,16 +18,18 @@
 
 ## 上半身模型
 
-采用 [Ultralytics 官方 v8.4.0](https://github.com/ultralytics/assets/releases/tag/v8.4.0) 的 [YOLO11n-Pose ONNX](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11n-pose.onnx)。[许可说明](https://www.ultralytics.com/license)与 [AGPL-3.0 文本](https://www.gnu.org/licenses/agpl-3.0.html)适用。仓库和程序压缩包不包含此权重，也未复制 Ultralytics 的推理实现。个人试用时自行在向导中阅读并确认许可，由程序直接向官方源获取模型，或导入同一份官方文件。测试只在临时目录使用官方权重。
+采用 [Ultralytics 官方 v8.4.0](https://github.com/ultralytics/assets/releases/tag/v8.4.0) 的 [YOLO11n-Pose ONNX](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11n-pose.onnx)。[许可说明](https://www.ultralytics.com/license)与 [AGPL-3.0 文本](https://www.gnu.org/licenses/agpl-3.0.html)适用。仓库和程序压缩包不包含此权重，也未复制 Ultralytics 的推理实现。使用手臂功能时先在向导中阅读并确认许可，由程序直接向官方源获取模型，或导入同一份官方文件。测试只在临时目录使用官方权重。
 
-在对外提供程序、网络服务、商业部署或集成进另一个项目之前，请评估整个组合的 AGPL 源码提供、许可和通知义务。不能满足这些条件又要闭源使用时，先联系权利人确认企业授权，或更换为已单独取得相应许可的模型。本项目未购买也不会自动购买许可证。
+使用官方原始推理权重，不训练或微调模型，项目没有自管的训练数据。上游的[源码和训练工具](https://github.com/ultralytics/ultralytics)、[YOLO11n 姿态模型说明](https://docs.ultralytics.com/tasks/pose/)及[上游授权](https://www.ultralytics.com/license)可供核对。向导按固定地址与 SHA-256 取回权重。训练用的第三方数据集及原始标注不随应用提供。
 
-所有模型地址、大小上限和 SHA-256 见 [模型清单](https://github.com/wangling-miao/anime-desktop-pet/blob/main/src/Yuzu.Core/models.json)。用户摄像头帧从不参与下载、测试或打包。
+AGPL 允许商用。分发程序或修改版时请按许可保留通知并提供完整对应源码，包括构建与安装脚本。若修改版支持用户通过网络交互，请按第 13 条向这些用户提供相应源码的获取方式。计划将 Ultralytics 模型用于无法履行 AGPL 要求的闭源项目时，请事先向权利人确认企业授权。Yuzu 不购买授权，也不包含订阅。
+
+所有模型地址、大小上限和 SHA-256 见 [模型清单](https://github.com/wangling-miao/Yuzu/blob/main/src/Yuzu.Core/models.json)。用户摄像头帧从不参与下载、测试或打包。
 
 ## 运行库
 
-- [OpenVINO](https://github.com/openvinotoolkit/openvino) 来自 Intel 发布的 openvino 2026.5.1 Windows x64 wheel，保留其 Apache 2.0 和随附的第三方声明。运行时直接使用原生动态库，不需要安装 Python。
-- [.NET](https://github.com/dotnet/runtime) 和 [WPF](https://github.com/dotnet/wpf) 使用 Microsoft 自包含发布运行库，保留其许可与第三方通知。Visual C++ 运行时依据 [Microsoft 可再发行文件说明](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) 处理。
+- [OpenVINO](https://github.com/openvinotoolkit/openvino) 来自 Intel 发布的 openvino 2026.5.1 Windows x64 wheel，保留其 Apache 2.0 和随附的第三方声明。运行时直接使用原生动态库，不需要安装 Python。官方 [Windows wheel](https://pypi.org/project/openvino/2026.5.1/#files) 的 SHA-256 为 `4820625a8b4e1070738ada559b0007200e6942fd73694102cef897397a1aa969`。oneDNN、oneTBB 和 Runtime 的上游通知一并保留在包中 `docs/OpenVINO/licensing`。
+- [.NET](https://github.com/dotnet/runtime) 和 [WPF](https://github.com/dotnet/wpf) 使用 Microsoft 自包含发布运行库，保留其许可与第三方通知。Visual C++ 运行时依据 [Microsoft 可再发行文件说明](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) 处理。两个 WinRT 文件直接使用 Microsoft.Windows.SDK.NET.Ref 运行组件。构建时核对 SDK 文件摘要与发布依赖实际版本。详见 [Windows 运行组件许可](docs/WINDOWS-RUNTIME.md)。
 
 ## Windows 安装程序
 
@@ -35,4 +37,4 @@
 
 ## 原创资源
 
-Mint 和 Orbit 是本工程独立创作的两个测试角色。[示例信息](docs/EXAMPLES.md)和 [CC0 1.0 正文](docs/CC0-1.0.txt)随包提供。它们由 tools/make_examples.py 的程序几何生成，没有使用第三方角色网格或贴图。生成的两份示例角色采用 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。此条仅适用于示例角色。应用图标来自本工程独立绘制的柑橘图案。用户通过本地文件选择器导入的其他模型均遵照其各自的授权。
+Mint 和 Orbit 是本工程独立创作的两个测试角色。[示例信息](docs/EXAMPLES.md)和 [CC0 1.0 正文](docs/CC0-1.0.txt)随包提供。它们由 tools/make_examples.py 的程序几何生成，没有使用第三方角色网格或贴图。生成的两份示例角色采用 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。此条仅适用于示例角色。应用图标来自[项目的原创 SVG 图案](https://github.com/wangling-miao/Yuzu/blob/main/assets/yuzu.svg)，适用应用许可。用户通过本地文件选择器导入的其他模型均遵照其各自的授权。

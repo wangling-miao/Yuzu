@@ -7,7 +7,7 @@ import struct
 import urllib.request
 import zipfile
 
-from make_icon import color
+from make_icon import raster
 
 VERSION = "3.13"
 DIGEST = "ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8"
@@ -51,17 +51,20 @@ def prepare(build, stage):
 def artwork(path):
     # A matching 24-bit BMP for Modern UI generated from our own citrus icon.
     w, h = 164, 314
+    citrus = raster(192)
 
     def pixel(x, y):
         t = y / h
         base = (round(16+18*t), round(54+55*t), round(65+30*t))
         if (x-82)**2+(y-153)**2 < 64**2:
-            base = (29, 100, 94)
+            base = (235, 253, 239)
         for cx, cy, radius in [(36, 76, 8), (125, 63, 4), (134, 212, 7), (44, 235, 4)]:
             if (abs(x-cx)**.62+abs(y-cy)**.62) < radius**.62:
                 return (255, 217, 137)
         if 34 <= x < 130 and 105 <= y < 201:
-            return color((x-34)/1.5, (y-105)/1.5) or base
+            i = 4*(int((y-105)*2)*192+int((x-34)*2))
+            alpha = citrus[i+3]/255
+            return tuple(round(alpha*fg+(1-alpha)*bg) for fg,bg in zip(citrus[i:i+3],base))
         return base
 
     pixels = bytearray()

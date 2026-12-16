@@ -4,6 +4,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 import struct
 import zipfile
@@ -17,7 +20,8 @@ REQUIRED = {
     "openvino_tensorflow_lite_frontend.dll", "openvino_onnx_frontend.dll",
     "vcruntime140.dll", "msvcp140.dll", "tbb12.dll", "README.md", "THIRD_PARTY.md",
     "docs/AVATAR.md", "docs/VERIFICATION.md", "docs/EXAMPLES.md", "docs/CC0-1.0.txt",
-    "docs/Apache-2.0.txt", "docs/OpenVINO/LICENSE", "docs/NSIS.txt",
+    "LICENSE", "NOTICE", "SOURCE.txt", "docs/START.md", "docs/CsWinRT-MIT.txt", "docs/WINDOWS-RUNTIME.md",
+    "Microsoft.Windows.SDK.NET.dll", "WinRT.Runtime.dll", "docs/Apache-2.0.txt", "docs/OpenVINO/LICENSE", "docs/NSIS.txt",
 }
 AVATARS = {"Characters/Mint.glb", "Characters/Orbit.glb"}
 
@@ -66,6 +70,22 @@ def verify(path, expected=None):
         sums = archive.read("SHA256SUMS.txt").decode("utf-8-sig").splitlines()
         manifest = {s[66:].replace(chr(92), "/"): s[:64] for s in sums}
         check(len(manifest) == len(sums) and set(manifest) == names - {"SHA256SUMS.txt"}, "file list mismatch")
+        check(manifest["LICENSE"] == "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+              "missing or damaged GNU AGPL v3 text")
+        for name in ("LICENSE", "NOTICE", "THIRD_PARTY.md", "docs/CsWinRT-MIT.txt", "docs/WINDOWS-RUNTIME.md"):
+            check(archive.read(name) == (ROOT/name).read_bytes(), f"notice mismatch: {name}")
+        check(b"AGPL-3.0-only" in archive.read("NOTICE"), "missing AGPL notice")
+        info = archive.read("SOURCE.txt").decode("utf-8").splitlines()
+        version = ET.parse(ROOT/"Directory.Build.props").findtext(".//Version")
+        check(info[0] == f"Yuzu {version}" and "AGPL-3.0-only" in info, "package version and license")
+        revision = info[1].removeprefix("Revision ")
+        if revision != "local":
+            check(re.fullmatch("[a-f0-9]{40}", revision) is not None and
+                  f"https://github.com/wangling-miao/Yuzu/archive/{revision}.zip" in info, "source archive")
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            check(revision == os.environ["GITHUB_SHA"], "different source commit")
+        check(b"docs/AVATAR.md" in archive.read("README.md") and b"AGPL-3.0" in archive.read("README.md"), "offline instructions")
+        check(not any(n.endswith(".pdb") for n in names), "unexpected debug symbols")
         check(manifest["docs/CC0-1.0.txt"] == CC0, "missing or damaged CC0")
         check(manifest["docs/NSIS.txt"] == "388357c1215ff403c5ebde3a5ecd273e68f8b79a579996775245d1ee65442aba",
               "NSIS 3.13 license is missing or damaged")

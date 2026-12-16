@@ -562,7 +562,9 @@ public partial class Setup : Window
             (true,true)=>"双手跟随中",(true,false)=>"左手跟随中",(false,true)=>"右手跟随中",_=>"把手抬到镜头里"
         };
         var missing=runtime.Filter.HeadMissingMilliseconds(now);
-        string faceState=face && missing==0?"跟踪中":missing is >0 and <=190?"正在找回面部":"请面向镜头";
+        bool handOcclusion=step==4 && Wrist && runtime.Filter.HandOverFace && (!face || missing>0);
+        string faceState=handOcclusion?"手掌挡住了脸":face && missing==0?"跟踪中":
+            missing is >0 and <=190?"正在找回面部":"请面向镜头";
         string info=$"面部　{s.FaceState.Actual}　·　{faceState}";
         if(FaceOnly) info+="　·　只跟踪脸";
         else
@@ -606,7 +608,7 @@ public partial class Setup : Window
                 if(Near) LaneRates.Text+="\n"+Timing("手掌",s.Palm,s.PalmState);
             }
             var lips=pose.Lips;
-            MouthState.Text=face?$"口型    张嘴 {pose.Jaw:P0}    圆唇 {lips.Funnel:P0}    噘嘴 {lips.Pucker:P0}\n"+
+            MouthState.Text=handOcclusion?"移开手掌后，表情会继续跟随":face?$"口型    张嘴 {pose.Jaw:P0}    圆唇 {lips.Funnel:P0}    噘嘴 {lips.Pucker:P0}\n"+
                 $"拉伸嘴角 {lips.Stretch:P0}    闭唇 {lips.Close:P0}    微笑 {pose.Smile:P0}":"请面向镜头";
         }
         if (calibration==null || step!=3) return;

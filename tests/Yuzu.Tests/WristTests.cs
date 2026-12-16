@@ -98,6 +98,8 @@ internal static class WristTests
         var chin=a.ChinPosition;
         var hand=HandPoints(a,"leftHand").ToArray();
         float gap=chin.Y-hand.Max(p=>p.Y);
+        float chinY=240-(chin.Y-a.Centre.Y)*(3.86f/a.Height)*480/4.55f;
+        Require(chinY is >=313 and <335,"chin hidden under collar "+chinY);
         var support=hand.Min(p=>Vector3.Distance(p,chin))/span;
         Console.WriteLine($"{a.Title} IK lateral/shoulder={lo/span:F2}..{hi/span:F2} near/distant Z={reach/span:F2} eye clearance={clear/span:F3}, chin gap={gap/span:F3} closest={support:F3} elbow={min:F1}..{max:F1} max20ms={worst:F3}");
         Require(gap>=-.005f*span && gap<.065f*span && support<.135f,"chin contact without intrusion "+support);
@@ -289,9 +291,9 @@ internal static class WristTests
         var masked=p;
         masked.Nose=default;
         for(int i=0;i<64;i++) current=Step(Palms(3,180),absent:true,body:masked);
-        Require(sm.LeftFollowing && !sm.RightFollowing && current.Right.Target.Forward>.88f,"hold across sustained verified face cover");
+        Require(sm.LeftFollowing && !sm.RightFollowing && sm.HandOverFace && current.Right.Target.Forward>.88f,"hold across sustained verified face cover");
         for(int i=0;i<40;i++) current=Step(Palms(3,180),absent:true,body:new Observation());
-        Require(current.Right.Target.Weight<.01f,"cannot continue a cover after torso leaves");
+        Require(current.Right.Target.Weight<.01f && !sm.HandOverFace,"cannot continue a cover after torso leaves");
         sm=new();
         for(int x=142;x>=-142;x-=6)
         {

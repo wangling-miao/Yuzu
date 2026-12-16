@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: github.event.repository.private && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[windows]'))
+    if: github.repository_id == '1498957608' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[windows]'))
     runs-on: windows-2025
     timeout-minutes: 15
     env:

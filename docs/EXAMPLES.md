@@ -7,7 +7,7 @@
 | Mint.glb | 铜色丸子头和薄荷色运动服。几何曲面、分段关节、纯色材质、面部形态键均由项目生成，无图片贴图 | 在独立眨眼、张合与微笑上，增加圆唇、噘嘴、左右横拉及压唇 |
 | Orbit.glb | 黄色机器人。几何曲面、上半身蒙皮、关节、表情、顶点色及内嵌 2×2 PNG 均由项目生成 | 增加同一套视觉口型，并保留顶点色、基础色与纹理组合的示例 |
 
-两者均始于本项目 v1.0 的程序几何。源文件和生成方法见私有仓库的 [tools/make_examples.py](https://github.com/wangling-miao/anime-desktop-pet/blob/main/tools/make_examples.py)，亦可在对应构建的提交中查看。生成无需下载素材。版本、来源和许可还写在每个 GLB 的 asset 元数据中。
+两者均始于本项目 v1.0 的程序几何。源文件和生成方法见项目仓库的 [tools/make_examples.py](https://github.com/wangling-miao/Yuzu/blob/main/tools/make_examples.py)，亦可在对应构建的提交中查看。生成无需下载素材。版本、来源和许可还写在每个 GLB 的 asset 元数据中。
 
 ## 仅适用于这两个示例的许可
 

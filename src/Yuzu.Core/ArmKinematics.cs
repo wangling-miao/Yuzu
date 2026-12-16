@@ -77,6 +77,7 @@ public sealed partial class Avatar
             front=Math.Max(front,p.Z);
         }
         floor=Math.Clamp(floor,shoulders.Y-.15f*Span,Math.Max(shoulders.Y,eyes.Y-.16f*width));
+        floor=VisibleJaw(owner,head,mouth,floor,width);
         front=Math.Clamp(front,head.Z+.105f*width,head.Z+width*1.24f);
         var chin=new Vector3(head.X,floor,float.Lerp(head.Z,front,.69f));
         var surface=new Vector3(head.X,eyes.Y,front);
@@ -117,6 +118,67 @@ public sealed partial class Avatar
                 Math.Clamp(back,Span*.035f,Span*.19f),Math.Clamp(length,Span*.1f,Span*.53f));
         }
         return new(chin,surface,width,sweep,Hand(left,"left"),Hand(right,"right"));
+    }
+
+    // A head can extend into the neck, behind clothing. Find the projected
+    // lower edge of the *visible* jaw by intersecting the bind-pose triangles
+    // with a vertical line below the mouth. Run once, independent of materials
+    // or avatar names. Skip translucent parts and retain the geometric fallback
+    // if there is no clear transition from head surface to collar.
+    float VisibleJaw(int[] owner,Vector3 head,Vector3 mouth,float floor,float width)
+    {
+        const int rows=80;
+        float top=mouth.Y-.105f*width;
+        float step=(top-floor)/(rows-1);
+        if(step<=width*.0001f) return floor;
+        var face=new float[rows];
+        var other=new float[rows];
+        Array.Fill(face,float.NegativeInfinity);
+        Array.Fill(other,float.NegativeInfinity);
+        foreach(var part in Parts)
+        {
+            if(part.Surface.AlphaCutoff<0 || part.Surface.Tint.W<.9f) continue;
+            var v=Vertices(part);
+            int Region(int i)
+            {
+                if(part.Skin is not { } skin) return owner[part.Node];
+                int k=i*4;
+                for(int j=k+1;j<i*4+4;j++) if(skin.Weights[j]>skin.Weights[k]) k=j;
+                return owner[skin.Joints[skin.Indices[k]]];
+            }
+            var indices=part.Triangles;
+            for(int i=0;i<indices.Length;i+=3)
+            {
+                int a=indices[i],b=indices[i+1],c=indices[i+2];
+                var p=v[a]; var u=v[b]; var w=v[c];
+                if(head.X<Math.Min(p.X,Math.Min(u.X,w.X)) || head.X>Math.Max(p.X,Math.Max(u.X,w.X))) continue;
+                float lo=Math.Max(floor,Math.Min(p.Y,Math.Min(u.Y,w.Y)));
+                float hi=Math.Min(top,Math.Max(p.Y,Math.Max(u.Y,w.Y)));
+                if(hi<lo) continue;
+                int region=Region(a);
+                if(region>1 || Region(b)!=region || Region(c)!=region) continue;
+                u-=p; w-=p;
+                float det=u.X*w.Y-u.Y*w.X;
+                if(Math.Abs(det)<width*width*1e-10f) continue;
+                float x=head.X-p.X;
+                var buffer=region==1?face:other;
+                for(int j=Math.Max(0,(int)((lo-floor)/step));j<rows && floor+j*step<=hi;j++)
+                {
+                    float y=floor+j*step-p.Y;
+                    float s=(x*w.Y-y*w.X)/det,r=(u.X*y-u.Y*x)/det;
+                    if(s<-.00001f || r<-.00001f || s+r>1.00001f) continue;
+                    buffer[j]=Math.Max(buffer[j],p.Z+s*u.Z+r*w.Z);
+                }
+            }
+        }
+        int hidden=0;
+        for(int j=0;j<rows-2;j++)
+        {
+            if(float.IsFinite(other[j]) && other[j]>face[j]) hidden++;
+            else if(float.IsFinite(face[j]) && face[j]>=other[j] && face[j+1]>=other[j+1] && face[j+2]>=other[j+2])
+                return hidden>=3?Math.Min(floor+j*step,floor+.22f*width):floor;
+        }
+        return floor;
     }
 
     static float Smooth(float lo,float hi,float x)

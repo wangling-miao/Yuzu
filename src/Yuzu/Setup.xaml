@@ -13,10 +13,8 @@
       <RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
     <DockPanel>
-      <Border Width="33" Height="33" CornerRadius="10" Background="{StaticResource Brand}">
-        <Path Data="M 6,17 Q 7,6 17,9 Q 26,7 28,15 Q 30,25 18,28 Q 7,26 6,17 Z M 17,8 Q 18,1 26,4 Q 23,9 17,8 Z"
-              Fill="#FECE60" Stretch="None"/>
-      </Border>
+      <Image Width="34" Height="34" Source="Brand/yuzu.png" RenderOptions.BitmapScalingMode="HighQuality"
+             AutomationProperties.Name="Yuzu"/>
       <TextBlock Margin="10,0,16,1" VerticalAlignment="Center" FontSize="22" FontWeight="SemiBold" Text="Yuzu"/>
       <TextBlock x:Name="Counter" DockPanel.Dock="Right" VerticalAlignment="Center" Opacity=".7"/>
       <TextBlock VerticalAlignment="Center" Text="桌宠设置" Opacity=".78"/>
@@ -108,7 +106,7 @@
             <TextBlock x:Name="PalmPackage" Style="{StaticResource Copy}"/>
             <TextBlock Style="{StaticResource Copy}" x:Name="Source" FontSize="12" Opacity=".7" Margin="0,6"/>
             <TextBlock x:Name="Terms" Style="{StaticResource Copy}" FontSize="13">
-              <Run Text="上半身模型由 Ultralytics 提供。闭源分发或商用前，请确认符合 AGPL-3.0 条款或取得企业授权。"/>
+              <Run Text="上半身模型由 Ultralytics 提供，采用 AGPL-3.0 许可。闭源分发前请先取得相应授权。"/>
               <Hyperlink Click="License">查看许可 ↗</Hyperlink>
             </TextBlock>
             <CheckBox x:Name="Accept" Margin="0,6,0,4" Click="ConsentChanged">

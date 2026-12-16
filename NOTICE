@@ -1,0 +1,41 @@
+Yuzu
+Copyright (C) 2026 wangling-miao and the Yuzu contributors
+SPDX-License-Identifier: AGPL-3.0-only
+
+Yuzu is free software. You may redistribute and/or modify it under
+the terms of the GNU Affero General Public License, version 3, as
+published by the Free Software Foundation. It is provided without
+any warranty, including merchantability or fitness for a particular
+purpose. See LICENSE for the complete terms.
+
+Corresponding source, build and installation scripts
+https://github.com/wangling-miao/Yuzu
+For a released build, select the matching v<version> tag. Official Windows
+packages also identify their source commit in SOURCE.txt. No payment, API key
+or private service is required to build or use Yuzu.
+
+Separate works and notices
+
+* Mint.glb and Orbit.glb, Yuzu project, version 1.1.0. CC0 1.0 Universal.
+  See docs/EXAMPLES.md and docs/CC0-1.0.txt. No third-party characters,
+  imported user files or camera recordings are distributed.
+* Face Landmarker input index table adapted from MediaPipe,
+  Copyright 2023 The MediaPipe Authors. See native/src/landmarks.hpp.
+  Google MediaPipe face and palm models are distributed unchanged in
+  Windows packages. Apache License 2.0, see docs/Apache-2.0.txt.
+* Ultralytics YOLO11n-Pose is optional. Neither trained YOLO weights nor
+  Ultralytics training code are included. The setup wizard retrieves the
+  original model from Ultralytics with user consent. See THIRD_PARTY.md,
+  src/Yuzu.Core/models.json and the AGPL-3.0 terms in LICENSE.
+* Intel OpenVINO Runtime and oneTBB, Apache License 2.0 and accompanying
+  notices. Microsoft .NET and WPF runtimes, MIT and accompanying notices.
+  C#/WinRT, Copyright (c) Microsoft Corporation, see docs/CsWinRT-MIT.txt.
+  Windows SDK projections and Visual C++ redistributables are unmodified
+  Windows components, subject to their own Microsoft terms. The terms on
+  those components do not apply to the Yuzu source code.
+* The Windows installer uses NSIS 3.13 with zlib. See docs/NSIS.txt in
+  the binary packages. No NSIS development kit is distributed.
+
+Full sources, model cards, versions and distribution terms are listed in
+THIRD_PARTY.md. Bundled dependencies retain their own licenses and notices.
+Yuzu does not grant a license to the user's imported avatars.

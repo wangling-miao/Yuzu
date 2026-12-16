@@ -183,6 +183,7 @@ public sealed class Smoother
     public long HeadMissingMilliseconds(long now)=>head.MissingFor(now);
     RaiseTracker raises=new();
     WristTracker wrists=new();
+    public bool HandOverFace { get; private set; }
     public bool LeftFollowing=>wrists.LeftActive;
     public bool RightFollowing=>wrists.RightActive;
     ArmHistory left=new(),right=new();
@@ -264,6 +265,7 @@ public sealed class Smoother
         else acceptedBody=acceptedAt=-1;
         if(mode is TrackingMode.Wrist or TrackingMode.Full)
             goal=wrists.Update(goal,now,face,body,palms,zero,mode==TrackingMode.Full,covering);
+        HandOverFace=covering && (LeftFollowing || RightFollowing);
         float F(float a,float b,float tau) => a+(b-a)*(1-MathF.Exp(-dt/tau));
         float Eye(float a,float b,ref long hold)
         {

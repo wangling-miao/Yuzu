@@ -68,7 +68,7 @@ internal sealed class AvatarCheck
         avatar=Glb.Load(path);
         this.legacy=legacy;
     }
-    public Frame Render(Rig rig,bool markHand=false)
+    public Frame Render(Rig rig,bool markHand=false,bool markHead=false)
     {
         // WPF's synchronous bitmap channel is independent of the live
         // window compositor. Never mutate or reuse a mesh submitted to
@@ -89,18 +89,18 @@ internal sealed class AvatarCheck
         }
         scene.Replace(character);
         scene.Set(rig,0,false);
-        if(markHand)
+        if(markHand || markHead)
         {
             // Diagnostic pass on a separate, never-shown scene. Change only
-            // color on the example's hand, leaving its geometry and Z intact.
-            var node=avatar.Bones["leftHand"];
+            // color on an example region, leaving geometry and Z intact.
+            var node=avatar.Bones[markHead?"head":"leftHand"];
             for(int i=0;i<avatar.Parts.Length;i++)
             {
                 var p=avatar.Parts[i];
-                bool hand=p.Skin is { } skin?
+                bool region=p.Skin is { } skin?
                     Enumerable.Range(0,p.Positions.Length).All(k=>skin.Joints[skin.Indices[k*4]]==node):
                     p.Node==node;
-                if(hand && character.Model.Children[i] is GeometryModel3D piece)
+                if(region && character.Model.Children[i] is GeometryModel3D piece)
                     piece.Material=piece.BackMaterial=new DiffuseMaterial(Brushes.Magenta) {
                         AmbientColor=Colors.White, Color=Colors.Black
                     };

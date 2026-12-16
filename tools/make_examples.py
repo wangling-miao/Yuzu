@@ -32,7 +32,7 @@ class Model:
                       "copyright":"Yuzu project • OpenAI Codex • CC0-1.0",
                       "extras":{"title":"Orbit" if robot else "Mint","version":"1.1.0",
                                 "license":"https://creativecommons.org/publicdomain/zero/1.0/",
-                                "source":"https://github.com/wangling-miao/anime-desktop-pet/blob/main/tools/make_examples.py"}},
+                                "source":"https://github.com/wangling-miao/Yuzu/blob/main/tools/make_examples.py"}},
             "scene":0, "scenes":[{"nodes":[0]}], "nodes":[], "meshes":[],
             "materials":[], "bufferViews":[], "accessors":[]}
         self.ids, self.origins, self.colors = {}, {}, {}

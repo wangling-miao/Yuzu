@@ -68,7 +68,7 @@ $env:Path = $oldPath
 Write-Host '::endgroup::'
 
 Write-Host '::group::Publish self-contained WPF and stage runtime dependencies'
-dotnet publish src/Yuzu -r win-x64 -c Release --self-contained true -o "$stage"
+dotnet publish src/Yuzu -r win-x64 -c Release --self-contained true -p:DebugType=none -p:DebugSymbols=false -o "$stage"
 Assert-ExitCode
 Copy-Item "$build/native/Release/yuzu_tracker.dll" $stage
 $needed = @('openvino.dll','openvino_intel_cpu_plugin.dll','openvino_tensorflow_lite_frontend.dll',
@@ -82,20 +82,25 @@ if (!$crt) { throw 'Visual C++ x64 release CRT not found' }
 Copy-Item "$($crt.FullName)/*.dll" $stage -Force
 New-Item -Type Directory -Force -Path "$stage/models","$stage/docs" | Out-Null
 Copy-Item "$test/*.tflite" "$stage/models"
-Copy-Item README.md,THIRD_PARTY.md $stage
+Copy-Item LICENSE,NOTICE,THIRD_PARTY.md $stage
 Copy-Item 'docs/*.md','docs/*.txt' "$stage/docs"
+# Package the offline guide. Repository screenshots stay on GitHub.
+(Get-Content 'docs/START.md' -Raw -Encoding utf8).Replace('(../','(').Replace('(AVATAR.md)','(docs/AVATAR.md)').Replace('(EXAMPLES.md)','(docs/EXAMPLES.md)').Replace('(WINDOWS-RUNTIME.md)','(docs/WINDOWS-RUNTIME.md)') | Set-Content -NoNewline -Encoding utf8NoBOM "$stage/README.md"
+$source = if ($env:GITHUB_ACTIONS -eq 'true' -and $env:GITHUB_SHA -match '^[0-9a-f]{40}$') { $env:GITHUB_SHA } else { 'local' }
+$origin='https://github.com/wangling-miao/Yuzu'
+$sourceInfo=@("Yuzu $version","Revision $source")
+if ($source -ne 'local') {
+    $sourceInfo += "$origin/tree/$source","$origin/archive/$source.zip"
+} else { $sourceInfo += $origin }
+$sourceInfo += 'AGPL-3.0-only','Build: pwsh -File tools/build.ps1','Runtime notices: THIRD_PARTY.md'
+$sourceInfo | Set-Content -Encoding utf8NoBOM "$stage/SOURCE.txt"
 python tools/installer.py prepare "$build" "$stage"
 Assert-ExitCode
 $notice = (Get-Item "$build/sdk/openvino-*.dist-info/licenses" | Select-Object -First 1).FullName
 Copy-Item $notice "$stage/docs/OpenVINO" -Recurse
 $nuget = (dotnet nuget locals global-packages --list) -replace '^.*?:\s+', ''
-foreach ($package in 'microsoft.windowsdesktop.app.runtime.win-x64','microsoft.netcore.app.runtime.win-x64','microsoft.windows.sdk.net.ref') {
-    $latest = Get-ChildItem "$nuget/$package" -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if ($latest) {
-        Get-ChildItem $latest.FullName -File | Where-Object { $_.Name -match '^(LICENSE|THIRD.PARTY|THIRDPARTY)' } |
-        ForEach-Object { Copy-Item $_.FullName "$stage/docs/$package-$($_.Name).txt" }
-    }
-}
+python tools/stage_notices.py "$stage" "$nuget"
+Assert-ExitCode
 if ((Get-FileHash "$stage/docs/CC0-1.0.txt" -Algorithm SHA256).Hash -ne 'a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499') {
     throw 'CC0 1.0 legal text is missing or changed'
 }

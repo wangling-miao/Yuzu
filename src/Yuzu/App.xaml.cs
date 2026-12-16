@@ -129,7 +129,12 @@ public partial class App : Application
         menu.Items.Add(leave);
         leave.Click+=async (_,_)=>await QuitAsync();
         menu.Opening+=(_,_)=>UpdateMenu();
-        icon=Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)??Drawing.SystemIcons.Application;
+        using(var source=typeof(App).Assembly.GetManifestResourceStream("Yuzu.Tray.ico"))
+        {
+            if(source==null) throw new InvalidDataException("找不到 Yuzu 托盘图标");
+            using var small=new Drawing.Icon(source,Forms.SystemInformation.SmallIconSize);
+            icon=(Drawing.Icon)small.Clone();
+        }
         tray=new Forms.NotifyIcon { Icon=icon,Text="Yuzu · 桌宠",ContextMenuStrip=menu,Visible=true };
         tray.DoubleClick+=(_,_)=>Restore();
         UpdateMenu();

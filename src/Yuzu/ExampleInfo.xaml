@@ -30,8 +30,18 @@
           <TextBlock Style="{StaticResource Copy}" Text="两个原创角色都能眨眼、张嘴和微笑。1.1.0 新增圆唇、噘嘴、左右拉伸和闭唇动作。"/>
           <TextBlock Style="{StaticResource LabelText}" Text="CC0 1.0 Universal"/>
           <TextBlock Style="{StaticResource Copy}" Text="这两个角色及其网格、骨骼、材质和贴图可自由复制、修改、分发和商用，无需署名。应用、跟踪模型和外部角色另有各自的许可。"/>
-          <Expander Header="查看许可全文" Margin="0,8,0,0">
+          <Expander Header="查看角色许可全文" Margin="0,8,0,0">
             <TextBox x:Name="Legal" IsReadOnly="True" TextWrapping="Wrap" Height="208" VerticalScrollBarVisibility="Auto"
+                     FontSize="13" FontFamily="Consolas, Microsoft YaHei UI" Padding="8"/>
+          </Expander>
+          <TextBlock Style="{StaticResource LabelText}" Text="Yuzu 应用"/>
+          <TextBlock Style="{StaticResource Copy}" Text="© 2026 wangling-miao 和 Yuzu 贡献者。你可以按 AGPL-3.0 许可使用、修改和分发本程序。本程序不提供担保。"/>
+          <TextBlock Style="{StaticResource Copy}" Margin="0,4,0,8">
+            <Hyperlink Click="AppSource">获取对应源码 ↗</Hyperlink><Run Text="　"/>
+            <Hyperlink Click="Notices">查看第三方声明</Hyperlink>
+          </TextBlock>
+          <Expander Header="查看应用许可全文">
+            <TextBox x:Name="AppLegal" IsReadOnly="True" TextWrapping="Wrap" Height="208" VerticalScrollBarVisibility="Auto"
                      FontSize="13" FontFamily="Consolas, Microsoft YaHei UI" Padding="8"/>
           </Expander>
         </StackPanel>

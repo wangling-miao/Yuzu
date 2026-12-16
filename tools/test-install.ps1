@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:YUZU_LAUNCH_TEST -ne 'github-hosted' -or
-        $env:GITHUB_REPOSITORY -ne 'wangling-miao/anime-desktop-pet') {
+        $env:GITHUB_REPOSITORY_ID -ne '1498957608' -or $env:GITHUB_REPOSITORY_OWNER -ne 'wangling-miao') {
     throw 'Installer acceptance runs only in the disposable GitHub-hosted Windows job.'
 }
 $root = Join-Path $env:LOCALAPPDATA 'Programs\YuzuDesktopPet'

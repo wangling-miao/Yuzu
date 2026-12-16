@@ -95,8 +95,10 @@ public partial class App
             // outer square at least +/-139px. Test multiple points on each.
             int At(int x,int y)=>4*(width/2+x+width*(width/2+y));
             string Pixel(int i)=>$"{b[i+2]}/{b[i+1]}/{b[i]}/{b[i+3]}";
-            bool Color(int i,bool red)=>b[i+3]==255 && b[i+1]<40 &&
-                (red?b[i+2]>180 && b[i]<40:b[i]>180 && b[i+2]<40);
+            // The WPF software Pbgra32 pass quantizes full coverage and
+            // the corresponding full channel to either 254 or 255.
+            bool Color(int i,bool red)=>b[i+3]>=254 && b[i+1]<=1 &&
+                (red?b[i+2]>=254 && b[i]<=1:b[i]>=254 && b[i+2]<=1);
             int[] centre=[At(-15,7),At(0,0),At(14,-3)];
             int[] outer=[At(-96,-7),At(96,9),At(4,-96),At(-3,96)];
             string msg=$"{tag} center RGBA {string.Join(' ',centre.Select(Pixel))} "+
@@ -119,6 +121,9 @@ public partial class App
             var contact=check.Render(cup);
             var marker=check.Render(front,true);
             var underside=check.Render(cup,true);
+            var head=check.Render(Rig.Neutral,markHead:true);
+            Evidence(underside,sampleName+"-chin-pass");
+            Evidence(head,sampleName+"-head-pass");
             Evidence(forward,sampleName+"-cover");
             Evidence(contact,sampleName+"-chin");
             Evidence(marker,sampleName+"-hand-pass");
@@ -136,9 +141,32 @@ public partial class App
                 }
                 return hits;
             }
+            bool Marked(AvatarCheck.Frame frame,int x,int y)
+            {
+                int k=4*(x+frame.Bitmap.PixelWidth*y);
+                var b=frame.Pixels;
+                return b[k+3]>245 && b[k]>195 && b[k+1]<45 && b[k+2]>195;
+            }
+            // Compare the actual visible jaw against the hand in the support
+            // pose. Testing the skeleton alone missed the collar occlusion.
+            int gap=480,closeColumns=0;
+            for(int x=186;x<294;x++)
+            {
+                int lowest=-1,highest=480;
+                for(int y=252;y<404;y++)
+                {
+                    if(Marked(head,x,y)) lowest=y;
+                    if(Marked(underside,x,y)) highest=Math.Min(highest,y);
+                }
+                if(lowest<0 || highest>=480) continue;
+                int separation=highest-lowest-1;
+                gap=Math.Min(gap,separation);
+                if(separation is >=-1 and <=12) closeColumns++;
+            }
             int covered=Count(marker),below=Count(underside);
-            string msg=$"WPF {sampleName} marked hand in central face rectangle cover={covered} chin={below} changed={forward.Changed(contact)}";
-            if(covered>270 && below<covered*.12 && forward.Changed(contact)>550) Mark(msg);
+            string msg=$"WPF {sampleName} marked hand in central face rectangle cover={covered} chin={below} changed={forward.Changed(contact)} jawGap={gap}px closeColumns={closeColumns}";
+            if(covered>270 && below<covered*.12 && forward.Changed(contact)>550 &&
+               gap is >=-1 and <=9 && closeColumns>=4) Mark(msg);
             else
             {
                 File.AppendAllText(Path.Combine(output,"smoke.txt"),"FAIL "+msg+"\n");
@@ -204,6 +232,8 @@ public partial class App
         var info=new ExampleInfo { Owner=w };
         info.Show();
         await Until(()=>info.IsLoaded,"sample details");
+        Check(info.AppLegal.Text.Contains("GNU AFFERO GENERAL PUBLIC LICENSE") && info.AppLegal.Text.Length>33000,
+            "application AGPL notice");
         Check(info.Legal.Text.Contains("CC0 1.0 Universal") && info.Legal.Text.Length>6000,"sample legal text");
         Snapshot((FrameworkElement)info.Content,Path.Combine(output,"examples.png"));
         info.Close();
