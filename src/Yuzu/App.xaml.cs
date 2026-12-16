@@ -36,8 +36,8 @@ public partial class App : Application
         {
             if(e.Args is ["--check-avatar",var path])
             {
-                AvatarCheck.Show(path);
-                await QuitAsync();
+                bool shown=AvatarCheck.Show(path);
+                await QuitAsync(shown?0:1);
                 return;
             }
             testing=e.Args is ["--self-test",_,_];

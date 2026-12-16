@@ -358,12 +358,14 @@ public partial class Setup : Window
     {
         Framing.Text=choice.Mode switch {
             TrackingMode.Full=>"把脸、双肘和手腕放进画面。正视镜头，睁眼闭嘴，双臂自然下垂。",
-            TrackingMode.Raise=>"靠近镜头也可以。先放下手，睁眼闭嘴。校准后，在脸旁举手，角色会弯肘抬手。",
+            TrackingMode.Raise=>"靠近镜头也可以。请正视镜头，睁眼并轻轻闭嘴。",
             _=>"请面向镜头，睁眼并轻轻闭嘴。手臂会保持放松。"
         };
-        LeftGuide.Text=LiveGuide.Text=FaceOnly?
+        LiveGuide.Text=FaceOnly?
             (choice.Mirror?"向左歪头，角色会朝画面左侧歪头":"向左歪头，角色会朝画面右侧歪头"):
             (choice.Mirror?"举起左手，角色会抬起画面左侧的手":"举起左手，角色会抬起画面右侧的手");
+        if(Near) LiveGuide.Text=LiveGuide.Text.Replace("举起左手","在脸旁举起左手");
+        LeftGuide.Text="校准后，"+LiveGuide.Text;
     }
     async void ModeChanged(object sender,SelectionChangedEventArgs e)
     {
@@ -541,8 +543,7 @@ public partial class Setup : Window
         bool body=p!=null && p.Data.Seen && p.Current(now,360) &&
             (!face || Motion.Paired(f!.Data,p.Data));
         var bones=body?p!.Data:default;
-        bool Supported(Joint j)=>j.Visible && j.Score>=.55f && p!=null &&
-            (p.Width==0 || j.X>=0 && j.X<p.Width && j.Y>=0 && j.Y<p.Height);
+        bool Supported(Joint j)=>p!=null && p.Contains(j);
         int elbows=(Supported(bones.ElbowL)?1:0)+(Supported(bones.ElbowR)?1:0);
         int wrists=(Supported(bones.WristL)?1:0)+(Supported(bones.WristR)?1:0);
         bool complete=body && bones.ShoulderL.Visible && bones.ShoulderR.Visible && elbows==2 && wrists==2;
@@ -559,7 +560,7 @@ public partial class Setup : Window
                 complete?(step==4 && choice.Zero.ElbowsCalibrated?"手臂已校准":"双臂已入镜"):
                 "请让双肘和手腕入镜";
             info+=$"\n上半身　{s.PoseState.Actual}　·　{status}\n手肘 {elbows} / 2    手腕 {wrists} / 2";
-            if(Near) info+="    "+(face?hands:"请面向镜头");
+            if(Near) info+="    "+(!face?"请面向镜头":step==3?"校准时请放下手":hands);
             else if(!complete) info+="    近景可选举手模式";
         }
         string timings=$"面部 {f?.Milliseconds:0.0} ms"+(FaceOnly?"":$"　上半身 {p?.Milliseconds:0.0} ms")+

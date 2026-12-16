@@ -6,6 +6,25 @@ using System.Runtime.InteropServices;
 
 public static class InstallerWindow
 {
+    [ComImport,Guid("00021401-0000-0000-C000-000000000046")]
+    class ShellLink { }
+    [ComImport,Guid("000214F9-0000-0000-C000-000000000046"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellLinkW
+    {
+        void GetPath([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int capacity, IntPtr fileInfo, uint flags);
+    }
+    // Open the Unicode shortcut read-only. WScript.Shell.CreateShortcut can
+    // also create a new, empty shortcut when the file doesn't resolve.
+    public static string LinkTarget(string file)
+    {
+        var link=new ShellLink();
+        try {
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Load(file,0);
+            var path=new StringBuilder(32768);
+            ((IShellLinkW)link).GetPath(path,path.Capacity,IntPtr.Zero,0);
+            return path.ToString();
+        } finally { Marshal.FinalReleaseComObject(link); }
+    }
     delegate bool Visitor(IntPtr hwnd, IntPtr data);
     [DllImport("user32")] static extern bool EnumWindows(Visitor cb, IntPtr data);
     [DllImport("user32")] static extern bool EnumChildWindows(IntPtr parent, Visitor cb, IntPtr data);

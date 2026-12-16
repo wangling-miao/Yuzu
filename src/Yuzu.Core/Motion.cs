@@ -181,6 +181,8 @@ public sealed class Smoother
     RaiseTracker raises=new();
     ArmHistory left=new(),right=new();
     long last=-1,closeL=-1,closeR=-1;
+    long acceptedBody=-1,acceptedAt=-1;
+    Arm acceptedLeft,acceptedRight;
     TrackingMode? prior;
     public bool LeftRaised=>raises.LeftRaised;
     public bool RightRaised=>raises.RightRaised;
@@ -192,6 +194,7 @@ public sealed class Smoother
         {
             raises=new();
             left=new(); right=new();
+            acceptedBody=acceptedAt=-1;
             prior=mode;
         }
         float dt=last < 0 ? 16 : Math.Clamp(now-last,0,120);
@@ -203,24 +206,39 @@ public sealed class Smoother
         var p=body?.Data??default;
         if(mode==TrackingMode.Full)
         {
-            Joint Guard(Joint x)=>x.Score>=.55f?x:default;
+            Joint Guard(Joint x)=>body!=null && body.Contains(x)?x:default;
             p.ElbowL=Guard(p.ElbowL); p.ElbowR=Guard(p.ElbowR);
             p.WristL=Guard(p.WristL); p.WristR=Guard(p.WristR);
         }
         // A delayed result must not attach to a different person. Allow
         // per-lane inference time, but bound the exposure skew.
-        if(f.Seen && body!=null && Math.Abs(face!.Time-body.Time)>Math.Min(650,180+body.Milliseconds+face.Milliseconds))
-            p=default;
+        bool late=f.Seen && body!=null &&
+            Math.Abs(face!.Time-body.Time)>Math.Min(650,180+body.Milliseconds+face.Milliseconds);
+        bool aligned=mode==TrackingMode.Full && body!=null && p.Seen && (!f.Seen || Motion.Paired(f,p));
+        bool hold=late && aligned && body!.Time==acceptedBody && now-acceptedAt<=185;
+        if(late) p=default;
         var goal=Motion.Map(f,mode==TrackingMode.Full?p:default,zero,false);
         if(mode==TrackingMode.Raise) goal=raises.Update(goal,now,face,body,palms);
-        if(mode==TrackingMode.Full && body!=null && p.Seen && (!f.Seen || Motion.Paired(f,p)))
+        // A faster face stream can overtake a slow but still current pose.
+        // Hold only a previously accepted exposure while its nose still
+        // matches. Never pair an unseen late packet or bridge an explicit loss.
+        if(hold)
+        {
+            goal=goal with { Left=acceptedLeft,Right=acceptedRight };
+        }
+        else if(aligned && !late && body!=null)
         {
             var span=Math.Max(1,p.ShoulderL.Distance(p.ShoulderR));
             goal=goal with {
                 Right=left.Stabilize(goal.Right,p.ShoulderL,p.ElbowL,p.WristL,span,body.Time,now),
                 Left=right.Stabilize(goal.Left,p.ShoulderR,p.ElbowR,p.WristR,span,body.Time,now)
             };
+            acceptedBody=body.Time;
+            acceptedAt=now;
+            acceptedLeft=goal.Left;
+            acceptedRight=goal.Right;
         }
+        else acceptedBody=acceptedAt=-1;
         float F(float a,float b,float tau) => a+(b-a)*(1-MathF.Exp(-dt/tau));
         float Eye(float a,float b,ref long hold)
         {
@@ -228,7 +246,7 @@ public sealed class Smoother
             if(b>=.88f || (f.Seen && now<hold)) return 1;
             return F(a,b,b>a?17:43);
         }
-        bool moving=mode==TrackingMode.Full?p.Seen:LeftRaised||RightRaised;
+        bool moving=mode==TrackingMode.Full?p.Seen||hold:LeftRaised||RightRaised;
         float Angle(float a,float b)
         {
             float delta=MathF.IEEERemainder(b-a,360);
@@ -326,8 +344,7 @@ public sealed class Calibration(TrackingMode mode=TrackingMode.Full)
         var nose=p.Nose.Visible ? p.Nose : f.Nose;
         float span=Motion.LiftReference(p);
         var al=Motion.Angle(p.ShoulderL,p.ElbowL); var ar=Motion.Angle(p.ShoulderR,p.ElbowR);
-        bool Ready(Joint point)=>point.Visible && point.Score>=.55f &&
-            (pose.Width==0 || point.X>=0 && point.X<pose.Width && point.Y>=0 && point.Y<pose.Height);
+        bool Ready(Joint point)=>pose.Contains(point);
         if(!Ready(p.ElbowL) || !Ready(p.ElbowR) || !Ready(p.WristL) || !Ready(p.WristR))
         {
             Hint="让双肘和手腕入镜，或切换到举手模式";

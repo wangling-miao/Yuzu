@@ -80,12 +80,16 @@ internal sealed class RaiseTracker
         bool distinct=Palm(h.WristL) && Palm(h.WristR) &&
             (h.WristL.X-center)*(h.WristR.X-center)<0 &&
             Math.Min(Math.Abs(h.WristL.X-center),Math.Abs(h.WristR.X-center))>.24f*span;
-        bool hands= (Palm(h.WristL) && High(h.WristL)) || (Palm(h.WristR) && High(h.WristR)) ||
-            wristOk && (p.WristL.Score>=.63f && High(p.WristL) || p.WristR.Score>=.63f && High(p.WristR));
+        // A hand covering the eyes can temporarily remove the face entirely,
+        // and the palm score may dip at the nose. These weaker observations
+        // can only preserve ownership. They can never initiate a gesture.
+        bool Trace(Joint j)=>j.Visible && j.Score>=.55f && (!f.Seen || High(j));
+        bool stillHere=h.Seen && (Trace(h.WristL) || Trace(h.WristR)) ||
+            shoulders && (Trace(p.WristL) || Trace(p.WristR));
         bool pair=distinct || wristOk && p.WristL.Score>.68f && p.WristR.Score>.68f &&
             p.WristL.X>center+.24f*span && p.WristR.X<center-.24f*span && High(p.WristL) && High(p.WristR);
-        if(!f.Seen || now-lastHand>375 || pair) owner=0;
-        if(f.Seen && hands) lastHand=now;
+        if(now-lastHand>375 || pair && !blocked) owner=0;
+        if(stillHere) lastHand=now;
         Arm ArmFor(int sign,Side side,Joint wrist)
         {
             float height=0,lateral=0;

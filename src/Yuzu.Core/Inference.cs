@@ -32,6 +32,9 @@ public struct Observation
 
 public sealed record Sample(Observation Data, long Time, double Milliseconds = 0, int Width = 0, int Height = 0)
 {
+    // Width==0 is reserved for coordinate-only test inputs.
+    public bool Contains(Joint point,float minScore=.55f) => point.Visible && point.Score>=minScore &&
+        (Width==0 || point.X>=0 && point.X<Width && point.Y>=0 && point.Y<Height);
     // Time is the camera exposure timestamp, not when inference completed.
     // Give slow devices their measured inference latency, with a hard ceiling.
     public bool Current(long now,int lifetime) =>
@@ -114,7 +117,7 @@ public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProces
 }
 
 // The camera writes once and transfers one reference to the session. The preview
-// and two inference queues can share this memory. The final owner clears it.
+// and independent inference queues can share this memory. The final owner clears it.
 public sealed class VideoFrame : IDisposable
 {
     public byte[] Bytes { get; }

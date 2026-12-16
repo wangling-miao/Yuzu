@@ -44,6 +44,10 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "Yuzu 项目"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "${WORK}\citrus.bmp"
 !define MUI_WELCOMEPAGE_TITLE "安装 Yuzu 桌宠"
 !define MUI_WELCOMEPAGE_TEXT "安装到你的 Windows 账户，完成后可从开始菜单打开。$\r$\n$\r$\n安装时不会打开摄像头。首次使用时，你可以选择离线演示，或授权摄像头并下载上半身模型。$\r$\n$\r$\n更新会保留设置和导入的角色。"
+; Labels sit on a solid white background. Draw them in the label itself
+; so that Windows' standard WM_PRINT also includes the text on page changes.
+!include "nsDialogs.nsh"
+!define /redef NSD_CreateLabel "nsDialogs::CreateControl ${__NSD_Label_CLASS} ${__NSD_Label_STYLE} 0"
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_HEADER_TEXT "正在安装 Yuzu"
 !define MUI_PAGE_HEADER_SUBTEXT "正在准备角色和应用文件"

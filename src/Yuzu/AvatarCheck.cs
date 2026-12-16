@@ -104,57 +104,67 @@ internal sealed class AvatarCheck
         return new(bitmap,data,count,white,color);
     }
 
-    public static void Show(string path)
+    internal static (Window Dialog,ComboBox Choice) Compare(string path)
+    {
+        var mint=new AvatarCheck(Runtime.DefaultModel);
+        var selected=new AvatarCheck(path);
+        var card=new Window { Title="Yuzu · 检查角色",Width=820,Height=615,
+            MaxWidth=SystemParameters.WorkArea.Width,MaxHeight=SystemParameters.WorkArea.Height,
+            WindowStartupLocation=WindowStartupLocation.CenterScreen,FontFamily=new FontFamily("Microsoft YaHei UI"),
+            FontSize=14 };
+        var root=new StackPanel { Margin=new Thickness(22) };
+        var compare=new Grid { Height=Math.Clamp(SystemParameters.WorkArea.Height-290,200,354) };
+        compare.ColumnDefinitions.Add(new()); compare.ColumnDefinitions.Add(new());
+        var grid=new Grid();
+        grid.ColumnDefinitions.Add(new()); grid.ColumnDefinitions.Add(new());
+        var reference=mint.Render(Rig.Neutral);
+        var rest=selected.Render(Rig.Neutral);
+        var options=new ComboBox { ItemsSource=new[] {"自然睁眼","角色左眼闭合","角色右眼闭合","双眼闭合","抬起角色左手","低头并闭眼"},
+            SelectedIndex=0,Margin=new Thickness(0,12,0,5),MinWidth=195,HorizontalAlignment=HorizontalAlignment.Left };
+        var images=new[]{new Image(),new Image()};
+        var labels=new[]{new TextBlock(),new TextBlock()};
+        for(int i=0;i<2;i++)
+        {
+            Grid.SetColumn(images[i],i); Grid.SetColumn(labels[i],i);
+            compare.Children.Add(images[i]); grid.Children.Add(labels[i]);
+            labels[i].TextWrapping=TextWrapping.Wrap;
+        }
+        void Paint()
+        {
+            var rig=options.SelectedIndex switch {
+                1=>Rig.Neutral with { RightEye=1 },
+                2=>Rig.Neutral with { LeftEye=1 },
+                3=>Rig.Neutral with { RightEye=1,LeftEye=1 },
+                4=>Rig.Neutral with { Right=new(.06f,85,165,.1f) },
+                5=>Rig.Neutral with { Pitch=17,RightEye=1,LeftEye=1 },
+                _=>Rig.Neutral
+            };
+            var test=mint.Render(rig);
+            var sample=selected.Render(rig);
+            images[0].Source=test.Bitmap; images[1].Source=sample.Bitmap;
+            labels[0].Text=$"Mint\n{test.Summary}\n变化 {reference.Changed(test):N0} 像素";
+            labels[1].Text=$"{Path.GetFileName(path)}\n{sample.Summary}\n变化 {rest.Changed(sample):N0} 像素";
+        }
+        options.SelectionChanged+=(_,_)=>Paint();
+        root.Children.Add(new TextBlock { Text="对比角色",FontSize=23,FontWeight=FontWeights.SemiBold });
+        root.Children.Add(new TextBlock { Text="闭眼动作使用完整幅度。你可以对比颜色、眼皮和手臂的位置。",TextWrapping=TextWrapping.Wrap });
+        root.Children.Add(options); root.Children.Add(compare); root.Children.Add(grid);
+        card.Content=new ScrollViewer { Content=root,VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
+        Paint();
+        return (card,options);
+    }
+
+    public static bool Show(string path)
     {
         try
         {
-            var mint=new AvatarCheck(Runtime.DefaultModel);
-            var selected=new AvatarCheck(path);
-            var card=new Window { Title="Yuzu · 检查角色",Width=820,Height=615,
-                MaxWidth=SystemParameters.WorkArea.Width,MaxHeight=SystemParameters.WorkArea.Height,
-                WindowStartupLocation=WindowStartupLocation.CenterScreen,FontFamily=new FontFamily("Microsoft YaHei UI"),
-                FontSize=14 };
-            var root=new StackPanel { Margin=new Thickness(22) };
-            var compare=new Grid { Height=Math.Clamp(SystemParameters.WorkArea.Height-290,200,354) };
-            compare.ColumnDefinitions.Add(new()); compare.ColumnDefinitions.Add(new());
-            var grid=new Grid();
-            grid.ColumnDefinitions.Add(new()); grid.ColumnDefinitions.Add(new());
-            var reference=mint.Render(Rig.Neutral);
-            var rest=selected.Render(Rig.Neutral);
-            var options=new ComboBox { ItemsSource=new[] {"自然睁眼","角色左眼闭合","角色右眼闭合","双眼闭合","抬起角色左手","低头并闭眼"},
-                SelectedIndex=0,Margin=new Thickness(0,12,0,5),MinWidth=195,HorizontalAlignment=HorizontalAlignment.Left };
-            var images=new[]{new Image(),new Image()};
-            var labels=new[]{new TextBlock(),new TextBlock()};
-            for(int i=0;i<2;i++)
-            {
-                Grid.SetColumn(images[i],i); Grid.SetColumn(labels[i],i);
-                compare.Children.Add(images[i]); grid.Children.Add(labels[i]);
-                labels[i].TextWrapping=TextWrapping.Wrap;
-            }
-            void Paint()
-            {
-                var rig=options.SelectedIndex switch {
-                    1=>Rig.Neutral with { RightEye=1 },
-                    2=>Rig.Neutral with { LeftEye=1 },
-                    3=>Rig.Neutral with { RightEye=1,LeftEye=1 },
-                    4=>Rig.Neutral with { Right=new(.06f,85,165,.1f) },
-                    5=>Rig.Neutral with { Pitch=17,RightEye=1,LeftEye=1 },
-                    _=>Rig.Neutral
-                };
-                var test=mint.Render(rig);
-                var sample=selected.Render(rig);
-                images[0].Source=test.Bitmap; images[1].Source=sample.Bitmap;
-                labels[0].Text=$"Mint\n{test.Summary}\n变化 {reference.Changed(test):N0} 像素";
-                labels[1].Text=$"{Path.GetFileName(path)}\n{sample.Summary}\n变化 {rest.Changed(sample):N0} 像素";
-            }
-            options.SelectionChanged+=(_,_)=>Paint();
-            root.Children.Add(new TextBlock { Text="对比角色",FontSize=23,FontWeight=FontWeights.SemiBold });
-            root.Children.Add(new TextBlock { Text="闭眼动作使用完整幅度。你可以对比颜色、眼皮和手臂的位置。",TextWrapping=TextWrapping.Wrap });
-            root.Children.Add(options); root.Children.Add(compare); root.Children.Add(grid);
-            card.Content=new ScrollViewer { Content=root,VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
-            Paint();
-            card.ShowDialog();
+            Compare(path).Dialog.ShowDialog();
+            return true;
         }
-        catch(Exception ex) { MessageBox.Show(Runtime.AvatarIssue(ex),"Yuzu · 检查角色"); }
+        catch(Exception ex)
+        {
+            MessageBox.Show(Runtime.AvatarIssue(ex),"Yuzu · 检查角色");
+            return false;
+        }
     }
 }

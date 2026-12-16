@@ -71,7 +71,6 @@ foreach ($path in $root,$link,$arp,$settings,$fixture,$sibling,$cache) {
     if (Test-Path -LiteralPath $path) { throw 'Test needs an empty runner profile' }
 }
 $autoBefore=Get-Snapshot
-$shortcutReader=New-Object -ComObject WScript.Shell
 function Confirm-Install([string]$expected) {
     $marker=Get-Content -LiteralPath (Join-Path $root 'installation.ini')
     Confirm-Test ($marker -contains 'Id=YuzuDesktopPet-3DECE8C9-7BA0-4974-B100-48A5322D7984' -and
@@ -80,8 +79,16 @@ function Confirm-Install([string]$expected) {
     Confirm-Test ($key.DisplayName -eq 'Yuzu 桌宠' -and $key.DisplayVersion -eq $expected -and
         $key.InstallLocation -eq $root -and $key.UninstallString -eq ('"'+$uninstaller+'"') -and
         $key.QuietUninstallString -eq ('"'+$uninstaller+'" /S')) "per-user uninstall registration $expected"
-    Confirm-Test ((Test-Path $link) -and $shortcutReader.CreateShortcut($link).TargetPath -eq $exe -and
-        !(Test-Path ($arp -replace '^HKCU:', 'HKLM:')) -and (Get-Snapshot) -eq $autoBefore) 'Start menu points to installed EXE, no machine-level registration or Yuzu startup entry'
+    $machinePath=$arp -replace '^HKCU:', 'HKLM:'
+    Confirm-Test (!(Test-Path -LiteralPath $machinePath)) 'no machine-level uninstall key'
+    $autoAfter=Get-Snapshot
+    Confirm-Test ($autoBefore -eq $autoAfter) 'unchanged Yuzu startup entries'
+    $found=@(Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Filter 'Yuzu*.lnk' -File | ForEach-Object Name)
+    "Start menu expected=$link, found=$($found -join ' | ')" | Tee-Object -FilePath $log -Append | Write-Host
+    Confirm-Test (Test-Path -LiteralPath $link -PathType Leaf) 'current user Start menu shortcut exists'
+    $target=[InstallerWindow]::LinkTarget($link)
+    "Shortcut target=$target, expected=$exe" | Tee-Object -FilePath $log -Append | Write-Host
+    Confirm-Test ($target -eq $exe) 'Start menu points to installed EXE'
     $total=0
     Get-ChildItem $Stage -Recurse -File | ForEach-Object {
         $relative=[IO.Path]::GetRelativePath($Stage,$_.FullName)
@@ -130,7 +137,7 @@ function Test-Dialog([uint32]$ownerId,[string]$caption,[string]$page,[string]$na
         }
         Start-Sleep -Milliseconds 180
     } while ($true)
-    Start-Sleep -Milliseconds 300
+    Start-Sleep -Milliseconds 650
     $rect=[InstallerWindow]::Bounds($handle)
     $bitmap=[Drawing.Bitmap]::new(($rect.Right-$rect.Left),($rect.Bottom-$rect.Top),[Drawing.Imaging.PixelFormat]::Format24bppRgb)
     $g=[Drawing.Graphics]::FromImage($bitmap)
@@ -157,6 +164,12 @@ Assert-Exit $install 'interactive per-user installation'
 Confirm-Install $Version
 $app=Wait-Test { Get-Process -Name Yuzu -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | Select-Object -First 1 } 'launch from installer'
 Close-Wizard $app 'installer finish action'
+$shell=[Diagnostics.ProcessStartInfo]::new()
+$shell.FileName=$link
+$shell.UseShellExecute=$true
+[void][Diagnostics.Process]::Start($shell)
+$app=Wait-Test { Get-Process -Name Yuzu -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | Select-Object -First 1 } 'launch from Start menu link'
+Close-Wizard $app 'ordinary Start menu shortcut'
 $app=Start-Program $exe
 Wait-Test { $app.Refresh(); $app.MainWindowTitle -match 'Yuzu\s+·\s+桌宠设置' } 'second launch from installed EXE' | Out-Null
 Assert-Exit (Start-Program $Setup @('/S')) 'running application blocks overwriting live files' $false
@@ -197,6 +210,15 @@ Set-Content (Join-Path $root 'README.md') 'previous test version'
 Assert-Exit (Start-Program $Setup @('/S')) "in-place upgrade 0.2.99 to $Version"
 Confirm-Install $Version
 Confirm-UserFiles 'upgrade'
+$checker=Start-Program $exe @('--check-avatar',$external)
+Wait-Test {
+    $checker.Refresh()
+    if ($checker.HasExited) { throw "Comparison exited early with $($checker.ExitCode)" }
+    $checker.MainWindowTitle -match 'Yuzu\s+·\s+检查角色' -and $checker.Responding
+} 'offline character check from installed EXE' | Out-Null
+if (!$checker.CloseMainWindow()) { throw 'Cannot close the character comparison' }
+Assert-Exit $checker 'installed EXE --check-avatar with external GLB under Unicode path'
+Confirm-UserFiles 'offline comparison'
 Assert-Exit (Start-Program $Older @('/S')) 'downgrade refused' $false
 Assert-Exit (Start-Program $Setup @('/S')) 'same-version repair'
 Confirm-UserFiles 'repair'

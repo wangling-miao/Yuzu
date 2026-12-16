@@ -146,6 +146,18 @@ public partial class App
 #pragma warning restore WPF0001
         string imported=Path.Combine(runtime.DataPath,"外部 演示.glb");
         File.Copy(Runtime.Bundled("Orbit"),imported);
+        var (compare,action)=AvatarCheck.Compare(imported);
+        compare.Show();
+        await Until(()=>compare.IsLoaded && compare.IsVisible,"offline role comparison");
+        foreach(int move in new[]{0,1,2,3,4,5})
+        {
+            action.SelectedIndex=move;
+            await Task.Delay(70);
+            Snapshot((FrameworkElement)compare.Content,Path.Combine(output,$"compare-{move}.png"));
+        }
+        compare.Close();
+        Check(runtime.Session==null && opens==0,"offline comparison must leave the camera closed");
+        Mark("offline comparison dialog, two characters, all six poses, no camera");
         w.PickAvatar=()=>imported;
         Press(w.ChooseAvatar);
         Check(w.StageCaption.Text=="外部 演示" && w.CharacterBox.SelectedIndex==2 && w.CharacterDetail.Text.Contains("圆唇"),
@@ -281,7 +293,7 @@ public partial class App
         Check(!w.Calibrated && !w.Next.IsEnabled && !w.Tracking.Text.Contains("手臂已校准"),"premature arm success");
         Page("framing");
         w.LiveChoice.SelectedIndex=(int)TrackingMode.Raise;
-        await Until(()=>!w.Busy && w.Next.IsEnabled && runtime.Session?.PalmState.Ready==true && w.Tracking.Text.Contains("把手抬到镜头里"),
+        await Until(()=>!w.Busy && w.Next.IsEnabled && runtime.Session?.PalmState.Ready==true && w.Tracking.Text.Contains("校准时请放下手") && !w.Tracking.Text.Contains("把手抬到镜头里"),
             "near mode",45000);
         Check(runtime.Session!.PalmState.Actual.StartsWith("CPU") && !w.Tracking.Text.Contains("上半身已跟踪"),"hand device separate");
         Page("raise");

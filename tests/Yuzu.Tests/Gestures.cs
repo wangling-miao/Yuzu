@@ -51,6 +51,7 @@ internal static class Gestures
         var blink=f; blink.BlinkLeft=.48f;
         Assert(Motion.Map(blink,default,zero,false).RightEye==1,"conservative default independent blink");
         Console.WriteLine("PASS explicit partial modes, both wrists required, per-eye closed range and blink hold, oblique pose guard");
+        ExposureSkew(f,p);
         var right=p;
         right.ElbowL=right.ElbowR=right.WristR=default;
         right.WristL=new(438,176,.85f);
@@ -110,10 +111,102 @@ internal static class Gestures
         Console.WriteLine("PASS two fresh exposures, hand loss, same person, crossed wrists, center, no shoulders, jitter, elbow hold");
     }
 
+    static void ExposureSkew(Observation f,Observation p)
+    {
+        p.ShoulderL=new(420,248,1);
+        p.ElbowL=new(525,248,1);
+        p.WristL=new(525,166,1);
+        var zero=new Neutral();
+        foreach(int gap in new[]{70,150,220,270,300,332})
+        {
+            var filter=new Smoother();
+            float lo=200,hi=-200,minLift=2;
+            for(int t=0;t<5000;t+=16)
+            {
+                var result=filter.At(t,new(f,t),new(p,t/gap*gap,0,640,480),zero,false);
+                if(t>1000)
+                {
+                    lo=Math.Min(lo,result.Right.Upper);
+                    hi=Math.Max(hi,result.Right.Upper);
+                    minLift=Math.Min(minLift,result.Right.Lift);
+                }
+            }
+            Assert(hi-lo<1 && lo>85 && minLift>.15f,"repeated descent between samples "+gap);
+        }
+        var firstLate=new Smoother();
+        var late=firstLate.At(290,new(f,290),new(p,0),zero,false);
+        Assert(late.Right==Arm.Rest(1),"a previously unseen late pose cannot attach");
+        var foreign=f; foreign.Nose=new(29,49,1);
+        var seen=new Smoother();
+        Rig rig=Rig.Neutral;
+        for(int t=0;t<=800;t+=40) rig=seen.At(t,new(f,t),new(p,t),zero,false);
+        float peak=rig.Right.Upper;
+        rig=seen.At(1070,new(foreign,1070),new(p,800),zero,false);
+        Assert(rig.Right.Upper<peak-20,"wrong person cancels hold even during skew");
+        var outOfFrame=p;
+        outOfFrame.ElbowL=new(680,280,.99f);
+        outOfFrame.WristL=new(681,166,.99f);
+        for(int t=1100;t<2500;t+=40)
+            rig=seen.At(t,new(f,t),new(outOfFrame,t,0,640,480),zero,false);
+        Assert(Math.Abs(rig.Right.Upper-12)<.15,"ignore extrapolated elbows outside the visible video");
+        Console.WriteLine("PASS stationary 70..332 ms pose intervals, reject unpaired late samples and off-frame joints");
+    }
+
+    static void Crossings(NativeProcessor face,NativeProcessor pose,NativeProcessor palm,Neutral zero)
+    {
+        // All three models see the same generated pixels. The palm passes
+        // in front of the face, so the face detector can actually lose it.
+        int[] path=[151,140,130,120,110,103,98,92,85,72,62,48,40,32,22,11,3,-8,-22,-34,-47,
+                    -58,-69,-80,-90,-101,-110,-116,-120,-130,-141,-150,-150,-150,-150,-150,-150,
+                    -150,-150,-150,-150,-150,-150];
+        foreach(int height in new[]{170,207,240,130})
+        foreach(int hand in new[]{1,2})
+        {
+            int t=0,active=0,faces=0,palms=0;
+            var filter=new Smoother();
+            var reflected=new Smoother();
+            Rig rig=Rig.Neutral;
+            void Step(int side,int x)
+            {
+                using var frame=Synthetic.Draw(height:342,nearHands:side,palmOffset:x,wristY:height,foreground:true);
+                var f=new Sample(face.Infer(frame),t,0,640,342);
+                var p=new Sample(pose.Infer(frame),t,0,640,342);
+                var h=new Sample(palm.Infer(frame),t,0,640,342);
+                rig=filter.At(t,f,p,zero,false,TrackingMode.Raise,h);
+                var flipped=reflected.At(t,f,p,zero,true,TrackingMode.Raise,h);
+                Assert(flipped==rig.Reflect(),"single reflection during crossing");
+                if(f.Data.Seen) faces++;
+                if(h.Data.Seen) palms++;
+                t+=70;
+            }
+            foreach(int x in path)
+            {
+                Step(hand,x);
+                if(hand==1?filter.LeftRaised:filter.RightRaised) active++;
+                bool switched=hand==1?filter.RightRaised:filter.LeftRaised;
+                Assert(!switched && (hand==1?rig.Left.Upper>=-13:rig.Right.Upper<=13),
+                    $"same hand switched sides at y={height} hand={hand} x={x}");
+            }
+            Assert(active>=4 && !filter.LeftRaised && !filter.RightRaised,"crossing must start and then stop");
+            Console.WriteLine($"CPU crossing {height} side={hand} frames={path.Length} active={active} wrong=0 face={faces} palm={palms}");
+            for(int i=0;i<10;i++) Step(0,0);
+            // Palm confidence varies over the path. Keep the low-confidence
+            // positions and allow acquisition as the new hand nears the face.
+            foreach(int x in new[]{135,135,135,135,135,130,125,120,116,110})
+            {
+                Step(3-hand,x);
+                Assert(!(hand==1?filter.LeftRaised:filter.RightRaised),"old hand after a visible exit");
+            }
+            Assert(hand==1?filter.RightRaised:filter.LeftRaised,
+                $"other hand after a visible exit y={height} side={hand}");
+        }
+    }
+
     public static void Pixels(string models,NativeProcessor face,NativeProcessor pose,Neutral zero)
     {
         using var palm=new NativeProcessor(Pipeline.Palm,Backend.CPU,Path.Combine(models,ModelStore.Palm.Files.Keys.Single()));
         Assert(palm.Actual.StartsWith("CPU"),"actual palm device");
+        Crossings(face,pose,palm,zero);
         bool recovered=false;
         foreach(int offset in new[]{95,116,167})
         foreach(int hands in new[]{0,1,2,3})
