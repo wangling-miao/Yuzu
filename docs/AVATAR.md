@@ -57,3 +57,5 @@
 ## Blender 导出核对
 
 选择 glTF Binary，导出蒙皮、形态键、材质与贴图，关闭额外骨骼影响和网格压缩。不要导出摄像头或测试辅助几何。重新打开 GLB 检查角色方向、闭眼、张嘴、微笑和双臂，再在应用中分别测试左右眨眼、抬手、屈肘和居中。若导入时缺少名称，先在 Blender 改名并重导出。
+
+从零构造的[独立 Blender 参考脚本](https://github.com/wangling-miao/anime-desktop-pet/blob/main/tests/blender_fixture.py)展示了完整的 T 姿势骨架、四个基础形态键和五个扩展口型键。复现命令见[验收记录](VERIFICATION.md)。也可以在向导导入模型后点击“离线演示”，在不开摄像头的情况下检查单侧挥手、眨眼和各个嘴型。

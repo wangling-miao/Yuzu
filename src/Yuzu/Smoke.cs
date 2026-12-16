@@ -30,11 +30,12 @@ public partial class App
             Check(b.IsEnabled,"disabled button "+b.Content);
             b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
-        static RenderTargetBitmap Snapshot(FrameworkElement source,string file)
+        static RenderTargetBitmap Snapshot(FrameworkElement source,string file,int dpi=96)
         {
             source.UpdateLayout();
-            var frame=new RenderTargetBitmap((int)Math.Ceiling(source.ActualWidth),(int)Math.Ceiling(source.ActualHeight),
-                                             96,96,PixelFormats.Pbgra32);
+            double scale=dpi/96.0;
+            var frame=new RenderTargetBitmap((int)Math.Ceiling(source.ActualWidth*scale),(int)Math.Ceiling(source.ActualHeight*scale),
+                                             dpi,dpi,PixelFormats.Pbgra32);
             frame.Render(source);
             var png=new PngBitmapEncoder();
             png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(frame));
@@ -70,6 +71,26 @@ public partial class App
         Check(!runtime.Prefs.Complete && w.CurrentStep==0 && runtime.Session==null && opens==0,"privacy gate");
         Snapshot((FrameworkElement)w.Content,Path.Combine(output,"setup.png"));
         Mark("first launch wizard, privacy gate and packaged asset");
+        // Exercise constrained work areas and high-density render targets.
+        // The runner's actual monitor DPI and the user's display are untouched.
+        double savedWidth=w.Width,savedHeight=w.Height;
+        w.Width=w.MinWidth;
+        w.Height=w.MinHeight;
+        await Task.Delay(160);
+        var visual=(FrameworkElement)w.Content;
+        foreach(int dpi in new[]{144,192})
+        {
+            var frame=Snapshot(visual,Path.Combine(output,$"compact-{dpi}dpi.png"),dpi);
+            Check(frame.PixelWidth>=visual.ActualWidth*dpi/96 && frame.PixelHeight>=visual.ActualHeight*dpi/96,"render target resolution");
+            var corner=w.Next.TranslatePoint(new Point(w.Next.ActualWidth,w.Next.ActualHeight),visual);
+            var demoCorner=w.TryDemo.TranslatePoint(new Point(w.TryDemo.ActualWidth,w.TryDemo.ActualHeight),visual);
+            Check(corner.Y<=visual.ActualHeight && corner.X<=visual.ActualWidth && demoCorner.X<corner.X-w.Next.ActualWidth,
+                "compact wizard navigation should remain visible");
+        }
+        w.Width=savedWidth;
+        w.Height=savedHeight;
+        await Task.Delay(160);
+        Mark("minimum-size navigation and 144/192 dpi WPF render targets (no physical DPI changes)");
         var info=new ExampleInfo { Owner=w };
         info.Show();
         await Until(()=>info.IsLoaded,"sample details");
@@ -105,6 +126,7 @@ public partial class App
         await Until(()=>wizard?.IsLoaded==true,"return from offline preview to setup");
         w=wizard!;
         Check(w.CurrentStep==0 && opens==0,"offline preview consent was bypassed");
+        w.PreviewLabel.Text="合成自测 · 未用摄像头";
         Mark("welcome offline demo and return to setup without camera access or completed settings");
         Press(w.Next);
         await Until(()=>!w.Busy && w.CurrentStep==1,"device check");
@@ -178,7 +200,8 @@ public partial class App
         }
         await Until(Calibrated,"calibration");
         await Until(()=>w.FinalState.Text.Contains("CPU") && w.MouthState.Text.Contains("口型信号"),"live device and mouth indicators");
-        Snapshot((FrameworkElement)w.Content,Path.Combine(output,"tracking.png"));
+        await Until(()=>w.LastPose.Smile<.03f && w.LastPose.Lips.Max<.02f,"settled face after first calibration");
+        Snapshot((FrameworkElement)w.Content,Path.Combine(output,"tracking-cropped.png"));
         Mark("synthetic camera -> both actual OpenVINO CPU pipelines -> calibration");
         async Task Follow(int pattern,string label,Func<Rig,bool> matches)
         {
@@ -209,6 +232,26 @@ public partial class App
         await Follow(0,"neutral",r=>runtime.Session?.Face?.Data.Seen==true && runtime.Session?.Pose?.Data.Seen==true &&
             r.Lips.Max<.03 && r.Jaw<.03);
         Mark("live visual articulation, independent preview/action mirrors, neutral on loss and recovery");
+        // Reframe the same synthetic input to include both elbows and wrists.
+        // Go back through the real controls and calibrate a second time.
+        Volatile.Write(ref stimulus,8);
+        await Until(()=>w.Preview.Source is BitmapSource {PixelHeight:600} &&
+            runtime.Session?.Pose?.Data is { ElbowL.Visible:true,ElbowR.Visible:true,WristL.Visible:true,WristR.Visible:true },
+            "uncropped forearms and wrists");
+        Press(w.Previous);
+        await Until(()=>w.CurrentStep==3 && !w.Busy && w.Next.IsEnabled,"recalibration page");
+        Snapshot((FrameworkElement)w.Content,Path.Combine(output,"calibration.png"));
+        Press(w.Next);
+        await Until(Calibrated,"full arm calibration");
+        await Until(()=>w.FinalState.Text.Contains("手臂已校准") && w.FinalState.Text.Contains("CPU") &&
+            w.MouthState.Text.Contains("口型信号") && w.LastPose.Lips.Max<.02f && w.LastPose.Smile<.03f,
+            "both elbows calibrated and face at rest");
+        Snapshot((FrameworkElement)w.Content,Path.Combine(output,"tracking.png"));
+        await Follow(9,"shrug",r=>r.Right.Lift>.069f && Math.Abs(r.Left.Lift)<.012f);
+        Mark($"left shoulder lift {w.LastPose.Right.Lift:F3}, other {w.LastPose.Left.Lift:F3}");
+        await Follow(10,"right",r=>r.Left.Upper< -55 && r.LeftEye>.17 && r.RightEye<.08);
+        await Follow(8,"restored",r=>Math.Abs(r.Left.Upper+12)<.65f && r.LeftEye<.03 && r.Lips.Max<.03);
+        Mark("resolution change, repeated calibration with two elbows and wrists, unilateral shrug, right wink and arm");
         Press(w.Next);
         await Until(()=>pet?.IsVisible==true,"desk entry");
         var window=pet!;
@@ -317,13 +360,16 @@ public partial class App
                 using var left=Synthetic.Draw(lift:1,leftBlink:1);
                 using var blank=new VideoFrame(640,480,0);
                 blank.Bytes.AsSpan().Fill(123);
-                VideoFrame[] sequence=[neutral,open,round,wide,closed,purse,left,blank];
+                using var full=Synthetic.Draw(height:600);
+                using var shrug=Synthetic.Draw(height:600,shrug:1);
+                using var right=Synthetic.Draw(height:600,rightLift:1,rightBlink:1);
+                VideoFrame[] sequence=[neutral,open,round,wide,closed,purse,left,blank,full,shrug,right];
                 try
                 {
                     while(!ct.IsCancellationRequested)
                     {
-                        using var copy=new VideoFrame(640,480,Environment.TickCount64);
                         var data=sequence[stimulus()];
+                        using var copy=new VideoFrame(data.Width,data.Height,Environment.TickCount64);
                         Buffer.BlockCopy(data.Bytes,0,copy.Bytes,0,data.ByteCount);
                         frame(copy);
                         await Task.Delay(65,ct);

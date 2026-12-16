@@ -96,7 +96,22 @@ for suffix,subset in eyes.items():
         blink.data[i].co.z = 1.57+.04*(vertices[i][2]-1.57)
 jaw = obj.shape_key_add(name="mouthOpen",from_mix=False)
 smile = obj.shape_key_add(name="smile",from_mix=False)
+funnel = obj.shape_key_add(name="mouthFunnel",from_mix=False)
+pucker = obj.shape_key_add(name="mouthPucker",from_mix=False)
+stretch_l = obj.shape_key_add(name="mouthStretchLeft",from_mix=False)
+stretch_r = obj.shape_key_add(name="mouthStretchRight",from_mix=False)
+close = obj.shape_key_add(name="mouthClose",from_mix=False)
 for i in mouth:
+    x, y, z = vertices[i]
+    funnel.data[i].co.x *= .60
+    funnel.data[i].co.z += .01 if z>1.485 else -.01
+    pucker.data[i].co.x *= .52
+    pucker.data[i].co.y -= .018
+    if x>0:
+        stretch_l.data[i].co.x += .024
+    else:
+        stretch_r.data[i].co.x -= .024
+    close.data[i].co.z = 1.485+.25*(z-1.485)
     jaw.data[i].co.z += -.04 if vertices[i][2]<1.485 else .01
     smile.data[i].co.x *= 1.4
     smile.data[i].co.z += .009

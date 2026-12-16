@@ -62,6 +62,7 @@ public partial class Setup : Window
         MaxHeight=Math.Max(420,work.Height-12);
         MinHeight=Math.Min(MinHeight,MaxHeight);
         Height=Math.Min(Height,MaxHeight);
+        SizeChanged+=(_,_)=>Preview.Height=Math.Clamp((ActualHeight-355)*.52,76,137);
     }
 
     internal void SelectCharacter(string path)

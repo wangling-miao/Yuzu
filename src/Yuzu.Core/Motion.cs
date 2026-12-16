@@ -90,12 +90,22 @@ public static class Motion
             stretch(m.StretchRight,n.StretchRight),close));
     }
 
-    static Arm Solve(Joint shoulder, Joint elbow, Joint wrist, float span, Joint nose,
+    // The diagonal distance grows on a unilateral shrug. Use horizontal
+    // shoulder width for vertical offsets so the quiet side stays level.
+    // Cap foreshortening when the subject turns close to a side profile.
+    internal static float LiftReference(Observation p) => Math.Max(
+        Math.Abs(p.ShoulderL.X-p.ShoulderR.X),.85f*p.ShoulderL.Distance(p.ShoulderR));
+
+    static Arm Solve(Joint shoulder, Joint elbow, Joint wrist, float span, float liftReference, Joint nose,
                      float neutralHeight, float neutralAngle, int side)
     {
         var rest=Arm.Rest(side);
         // Subtracting a per-side neutral offset keeps a naturally uneven pose level.
-        var lift = nose.Visible ? Clamp(neutralHeight-(shoulder.Y-nose.Y)/span,.23f) : 0f;
+        var lift = nose.Visible ? Clamp(neutralHeight-(shoulder.Y-nose.Y)/liftReference,.23f) : 0f;
+        // Small changes in the nose estimate otherwise move the quiet shoulder
+        // during a one-sided shrug. Smooth the transition out of this dead zone.
+        float gate=Math.Clamp((Math.Abs(lift)-.028f)/.038f,0f,1f);
+        lift*=gate*gate*(3-2*gate);
         float upperLength = shoulder.Distance(elbow)/span;
         if (!elbow.Visible || upperLength is < .12f or > 1.32f)
             return rest with { Lift=lift };
@@ -138,8 +148,9 @@ public static class Motion
             if (span>12)
             {
                 var nose=pose.Nose.Visible ? pose.Nose : face.Nose;
-                var left=Solve(pose.ShoulderR,pose.ElbowR,pose.WristR,span,nose,zero.ShoulderR,zero.ArmR,-1);
-                var right=Solve(pose.ShoulderL,pose.ElbowL,pose.WristL,span,nose,zero.ShoulderL,zero.ArmL,1);
+                var reference=LiftReference(pose);
+                var left=Solve(pose.ShoulderR,pose.ElbowR,pose.WristR,span,reference,nose,zero.ShoulderR,zero.ArmR,-1);
+                var right=Solve(pose.ShoulderL,pose.ElbowL,pose.WristL,span,reference,nose,zero.ShoulderL,zero.ArmL,1);
                 rig=rig with { Left=left, Right=right };
             }
         }
@@ -232,7 +243,7 @@ public sealed class Calibration
             return null;
         }
         var nose=p.Nose.Visible ? p.Nose : f.Nose;
-        float span=p.ShoulderL.Distance(p.ShoulderR);
+        float span=Motion.LiftReference(p);
         var al=Motion.Angle(p.ShoulderL,p.ElbowL); var ar=Motion.Angle(p.ShoulderR,p.ElbowR);
         bool elbows=p.ElbowL.Visible && p.ElbowR.Visible && Math.Abs(al)<60 && Math.Abs(ar)<60;
         var entry=new Neutral(f.Yaw,f.Pitch,f.Roll,f.BlinkLeft,f.BlinkRight,f.Jaw,f.Smile,

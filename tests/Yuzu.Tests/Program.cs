@@ -32,7 +32,19 @@ static void CheckMotion()
     bad.Nose=new(70,180,1);
     Require(Motion.Map(f,bad,zero,false).Right==Arm.Rest(1),"different people");
     p.ShoulderL=new(420,237,1);
-    Require(Motion.Map(f,p,zero,false).Right.Lift>.2f,"left shoulder");
+    p.ShoulderR=new(220,280,1);
+    var isolated=Motion.Map(f,p,zero,false);
+    Require(isolated.Right.Lift>.2f && isolated.Left.Lift==0,"left shoulder and measurement noise");
+    Require(Motion.Map(f,p,zero,true).Left.Lift==isolated.Right.Lift,"shoulder mirror");
+    var previousLift=0f;
+    for(int i=0;i<=200;i++)
+    {
+        var pose=Pose();
+        pose.ShoulderL=new(420,285-i*.1f,1);
+        float value=Motion.Map(f,pose,zero,false).Right.Lift;
+        Require(value>=previousLift && value-previousLift<.003f,"smooth shoulder onset");
+        previousLift=value;
+    }
     var sm=new Smoother();
     var prior=sm.At(5,new(f,5),new(p,5),zero,true);
     Require(prior.LeftEye>.3f,"blink onset");
@@ -146,6 +158,32 @@ static void CheckCpu(string models,string characters)
     Require(p.WristL.Visible && p.ElbowL.Visible && p.WristL.Y<p.ElbowL.Y-35,"raised arm detected");
     var driven=Motion.Map(b,p,new(),false);
     Require(driven.Right.Upper>55 && driven.Right.Lower>120 && driven.Jaw>.2,"pixel to rig");
+    using var full=Synthetic.Draw(height:600);
+    using var shrug=Synthetic.Draw(height:600,shrug:1);
+    using var secondSide=Synthetic.Draw(height:600,rightLift:1,rightBlink:1);
+    var fullFace=face.Infer(full); var fullBody=body.Infer(full);
+    calibration=new Calibration();
+    for(int i=0;i<Calibration.Needed;i++)
+    {
+        long time=i*80;
+        zero=calibration.Add(new(fullFace,time),new(fullBody,time),time);
+    }
+    Require(zero is {ElbowsCalibrated:true} && fullBody.WristL.Visible && fullBody.WristR.Visible,"full arm calibration");
+    var shoulders=Motion.Map(face.Infer(shrug),body.Infer(shrug),zero!,false);
+    var right=Motion.Map(face.Infer(secondSide),body.Infer(secondSide),zero!,false);
+    Require(shoulders.Right.Lift>.055 && shoulders.Right.Lift>shoulders.Left.Lift+.025,"one-sided shoulder lift");
+    Require(right.Left.Upper< -55 && right.LeftEye>.17 && right.RightEye<.08,"opposite side arm and wink");
+    foreach(var id in new[]{"Mint","Orbit"})
+    {
+        var avatar=Glb.Load(Path.Combine(characters,id+".glb"));
+        float y=avatar.JointPosition("leftUpperArm").Y;
+        float other=avatar.JointPosition("rightUpperArm").Y;
+        avatar.Apply(shoulders);
+        var rise=(avatar.JointPosition("leftUpperArm").Y-y)/avatar.Span;
+        var motion=(avatar.JointPosition("rightUpperArm").Y-other)/avatar.Span;
+        Require(rise>.035 && Math.Abs(motion)<.008,"upper arm follows shoulder "+id);
+        Console.WriteLine($"PASS {id} both elbows calibrated, shoulder rise/width left={rise:F3} right={motion:F3}, right-arm angle={right.Left.Upper:F1}, right blink={right.LeftEye:F2}");
+    }
     using var blank=new VideoFrame(640,480,Environment.TickCount64);
     blank.Bytes.AsSpan().Fill(127);
     Require(!face.Infer(blank).Seen && !body.Infer(blank).Seen,"no false detection on blank");

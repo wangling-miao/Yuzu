@@ -7,11 +7,12 @@ namespace Yuzu.Tests;
 static class Synthetic
 {
     public static VideoFrame Draw(float lift=0, float shut=0, float jaw=0, float roll=0, float? leftBlink=null, float? rightBlink=null,
-                                  float mouthWidth=1, float compression=0,float smile=0)
+                                  float mouthWidth=1, float compression=0,float smile=0, int height=480,
+                                  float rightLift=0,float shrug=0)
     {
-        var f=new VideoFrame(640,480,Environment.TickCount64);
+        var f=new VideoFrame(640,height,Environment.TickCount64);
         var pixels=f.Bytes;
-        for (int y=0;y<480;y++)
+        for (int y=0;y<height;y++)
         for (int x=0;x<640;x++)
         {
             int i=(y*640+x)*4;
@@ -45,11 +46,11 @@ static class Synthetic
         }
         // Shirt, raised/relaxed sleeves and hands.
         Spot(320,457,126,209,0x286789,0,.55);
-        Spot(320,321,132,70,0x286789,0,.4);
+        Spot(320,321-19*shrug,132,70,0x286789,-.2*shrug,.4);
         for(int side=-1;side<=1;side+=2)
         {
-            double t=side==1?lift:0;
-            double sx=320+side*101,sy=298,ex=sx+side*(32+t*62),ey=sy+111-t*143;
+            double t=side==1?lift:rightLift;
+            double sx=320+side*101,sy=298-(side==1?38*shrug:0),ex=sx+side*(32+t*62),ey=sy+111-t*143;
             double wx=ex+side*(13+t*20),wy=ey+107-t*230;
             Segment(sx,sy,ex,ey,41,0x286789);
             Segment(ex,ey,wx,wy,34,0x266184);

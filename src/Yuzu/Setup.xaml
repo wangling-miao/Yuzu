@@ -3,7 +3,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="clr-namespace:Yuzu"
     Title="Yuzu   ·   桌宠设置" WindowStartupLocation="CenterScreen"
-    Width="888" Height="644" MinWidth="760" MinHeight="520"
+    Width="900" Height="708" MinWidth="760" MinHeight="520"
     FontFamily="Segoe UI Variable Text, Microsoft YaHei UI" FontSize="14"
     UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Border Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" Padding="30,22,30,22">
@@ -51,7 +51,7 @@
                 <Image.RenderTransform><ScaleTransform x:Name="Flip" ScaleX="-1"/></Image.RenderTransform>
               </Image>
               <Border Background="#CC162533" CornerRadius="5" HorizontalAlignment="Left" VerticalAlignment="Bottom" Padding="6,2">
-                <TextBlock Text="摄像头预览" FontSize="11" Foreground="White"/>
+                <TextBlock x:Name="PreviewLabel" Text="摄像头预览" FontSize="11" Foreground="White"/>
               </Border>
             </Grid>
           </Border>
@@ -77,7 +77,7 @@
             <TextBlock x:Name="CharacterDetail" Style="{StaticResource Copy}" FontSize="12" Margin="0,6,0,0"/>
           </StackPanel>
           <StackPanel x:Name="Devices" Visibility="Collapsed">
-            <TextBlock Style="{StaticResource Copy}" Text="只有读到真实画面，摄像头检查才会通过。请在光线均匀的地方使用。"/>
+            <TextBlock Style="{StaticResource Copy}" Text="确认预览正常、光线均匀。请让脸和双肩都在画面内。"/>
             <TextBlock Style="{StaticResource LabelText}" Text="摄像头"/>
             <DockPanel Margin="0,3,0,6">
               <Button x:Name="Refresh" DockPanel.Dock="Right" Click="RefreshCameras" Content="重新检测" Margin="8,0,0,0" Padding="9,5"/>
@@ -140,7 +140,7 @@
             <CheckBox x:Name="AutoStart" Margin="0,4" Content="以后打开程序时自动启动这台摄像头"/>
             <CheckBox x:Name="StayOnTop" Margin="0,4" Content="桌宠保持在最前面"/>
             <TextBlock Style="{StaticResource LabelText}" Text="进入桌面后"/>
-            <TextBlock Style="{StaticResource Copy}" Text="拖动角色移动，滚轮缩放，右键打开菜单。双击托盘图标即可解除鼠标穿透并找回角色。托盘菜单还能换角色、暂停摄像头、重跑向导或退出。"/>
+            <TextBlock Style="{StaticResource Copy}" Text="拖动角色移动，滚轮缩放。右键换角色、暂停或退出。双击托盘图标可解除鼠标穿透并找回角色。"/>
           </StackPanel>
         </StackPanel>
       </ScrollViewer>

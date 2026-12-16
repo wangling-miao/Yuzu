@@ -56,6 +56,33 @@ internal static class Integration
                 throw new InvalidDataException("Unexpected contralateral movement");
             Console.WriteLine($"PASS Blender T-pose mirror={mirror} eye movement L={leftEye:F4} R={rightEye:F4} hand L={dl:F4} R={dr:F4}");
         }
+        if(part.Shapes.Length>4)
+        {
+            int[] lips=part.Shapes.Single(x=>x.Channel==Expression.Jaw).Offsets
+                .Select((v,i)=>(v,i)).Where(x=>x.v.Length()>.001).Select(x=>x.i).ToArray();
+            (float left,float right,float height,float depth) Mouth(LipPose mouth,float jaw=0)
+            {
+                avatar.Apply(Rig.Neutral with { Lips=mouth,Jaw=jaw });
+                var points=avatar.Vertices(part);
+                return (lips.Max(i=>points[i].X),lips.Min(i=>points[i].X),
+                    lips.Max(i=>points[i].Y)-lips.Min(i=>points[i].Y),lips.Average(i=>points[i].Z));
+            }
+            var rest=Mouth(default);
+            var opened=Mouth(default,.8f);
+            var rounded=Mouth(new(.8f,0,0,0,0),.45f);
+            var puckered=Mouth(new(0,.9f,0,0,0));
+            var closed=Mouth(new(0,0,0,0,.9f));
+            var stretch=new LipPose(0,0,.8f,0,0);
+            var l=Mouth(stretch); var r=Mouth(stretch.Reflect());
+            if (part.Shapes.Length!=9 || opened.height<rest.height+.03f || rounded.left>=rest.left-.01f ||
+                puckered.depth<rest.depth+.012f || closed.height>rest.height*.5f ||
+                l.left<rest.left+.012f || Math.Abs(l.right-rest.right)>.0001f ||
+                r.right>rest.right-.012f || Math.Abs(r.left-rest.left)>.0001f)
+                throw new InvalidDataException("Blender articulation or unilateral lip direction");
+            Console.WriteLine($"PASS Blender lip height rest/open/close {rest.height:F4}/{opened.height:F4}/{closed.height:F4}, " +
+                $"round width {rounded.left-rounded.right:F4}, pucker forward {puckered.depth-rest.depth:F4}, " +
+                $"left stretch {l.left-rest.left:F4}/{l.right-rest.right:F4}, mirrored {r.left-rest.left:F4}/{r.right-rest.right:F4}");
+        }
         Console.WriteLine($"PASS Blender {part.Positions.Length} vertices, {part.Skin.Joints.Length} skin joints, {part.Shapes.Length} morph targets, linear COLOR_0");
     }
 
