@@ -27,12 +27,12 @@ public static class CameraErrors
 
 // Each camera occupies its own session. Old callbacks cannot publish into a
 // new session after hot unplug, a camera switch, or cancellation at startup.
-public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
+public sealed partial class CaptureSession(ICamera camera) : IAsyncDisposable
 {
     readonly object gate = new();
     readonly CancellationTokenSource stop = new();
     readonly TaskCompletionSource first = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    InferenceLane? face, pose, palm;
+    volatile InferenceLane? face, pose, palm;
     DeviceState faceInit = new(""), poseInit = new(""), palmInit = new("");
     VideoFrame? preview;
     bool showPreview, disposed;
@@ -45,6 +45,9 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
     public DeviceState FaceState => face?.State ?? faceInit;
     public DeviceState PoseState => pose?.State ?? poseInit;
     public bool BothReady => FaceState.Ready && PoseState.Ready;
+    public bool ReadyFor(Preferences prefs)=>ReadyFor(prefs.Mode) &&
+        (!prefs.NeedsPalm || PalmState.Ready) && (!prefs.TrackTongue || FaceState.Detail?.Ready==true) &&
+        (!prefs.UsesFingers || PalmState.Detail?.Ready==true);
     public bool ReadyFor(TrackingMode mode) => FaceState.Ready && (mode==TrackingMode.Face ||
         PoseState.Ready && (!mode.UsesPalm() || PalmState.Ready));
     public long LastFrame => Interlocked.Read(ref lastFrame);
@@ -73,6 +76,11 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
             if (disposed || fault!=null) return;
             Interlocked.Exchange(ref lastFrame,frame.Time);
             if (showPreview) { preview?.Dispose(); preview=frame.Retain(); }
+            if(trial is { } request)
+            {
+                trial=null;
+                if(!request.TrySetResult(frame.Retain())) frame.Dispose();
+            }
             face?.Offer(frame);
             pose?.Offer(frame);
             palm?.Offer(frame);
@@ -85,6 +93,7 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
         {
             if (disposed) return;
             fault=CameraErrors.Describe(ex);
+            trial?.TrySetException(ex); trial=null;
             first.TrySetException(ex);
         }
     }
@@ -102,11 +111,12 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
 
     public void AdjustPalmRate(Preferences prefs)
     {
-        if(prefs.Mode.UsesPalm()) palm?.SetRate(PalmRate(prefs));
+        if(prefs.NeedsPalm) palm?.SetRate(PalmRate(prefs));
     }
     public async Task EnableAsync(Preferences prefs, Func<Pipeline,Backend,IProcessor> factory, Action? palmCompleted=null)
     {
         await DisableAsync();
+        palmObserver=palmCompleted;
         var token=stop.Token;
         async Task Start(Pipeline kind, Backend device, int fps)
         {
@@ -128,7 +138,7 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
             {
                 lock (gate)
                 {
-                    var state=new DeviceState("",$"{device} 启动失败 · {ex.Message}");
+                    var state=new DeviceState("",$"{kind.Label()} · {device.Label()} · {ex.Message}");
                     if (kind==Pipeline.Face) faceInit=state;
                     else if(kind==Pipeline.Pose) poseInit=state;
                     else palmInit=state;
@@ -138,7 +148,7 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
         }
         await Task.WhenAll(Start(Pipeline.Face,prefs.Face,prefs.FaceRate),
             prefs.Mode!=TrackingMode.Face?Start(Pipeline.Pose,prefs.Pose,prefs.PoseRate):Task.CompletedTask,
-            prefs.Mode.UsesPalm()?Start(Pipeline.Palm,Backend.CPU,PalmRate(prefs)):Task.CompletedTask);
+            prefs.NeedsPalm?Start(Pipeline.Palm,prefs.Hand,PalmRate(prefs)):Task.CompletedTask);
     }
 
     public async Task DisableAsync()
@@ -146,6 +156,8 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
         InferenceLane? a,b,c;
         lock (gate)
         {
+            trial?.TrySetCanceled(); trial=null;
+            palmObserver=null;
             a=face; b=pose; c=palm; face=pose=palm=null;
             faceInit=poseInit=palmInit=new("");
         }

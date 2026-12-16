@@ -26,6 +26,10 @@ public sealed record Installed(string? FaceDirectory,string? PoseFile,string? Pa
     string? TongueFile=null,string? OnnxDirectory=null,PoseVariant Variant=PoseVariant.Nano)
 {
     public bool Ready => FaceDirectory != null && PoseFile != null && PalmFile != null;
+    public bool ReadyFor(Preferences prefs)=>ReadyFor(prefs.Mode) &&
+        (prefs.Mode==TrackingMode.Face || prefs.PoseModel==Variant) &&
+        (!prefs.TrackTongue || TongueFile!=null) && (!prefs.NeedsPalm || PalmFile!=null) &&
+        (!prefs.UsesFingers || HandFile!=null);
     public bool ReadyFor(TrackingMode mode) => FaceDirectory!=null && (mode==TrackingMode.Face ||
         PoseFile!=null && (!mode.UsesPalm() || PalmFile!=null));
     public string PathFor(Pipeline pipe) => (pipe switch {

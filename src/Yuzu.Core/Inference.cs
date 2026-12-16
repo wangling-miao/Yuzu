@@ -9,7 +9,8 @@ using Microsoft.Win32.SafeHandles;
 namespace Yuzu.Core;
 
 public enum Pipeline { Face = 1, Pose = 2, Palm = 3, Tongue = 4, Hand = 5 }
-public enum Backend { CPU, NPU }
+// Explicit values preserve existing profiles.
+public enum Backend { CPU=0, NPU=1, Auto=2, AMD=3 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 public readonly record struct Joint(float X, float Y, float Score)
@@ -75,15 +76,10 @@ public sealed record Sample(Observation Data, long Time, double Milliseconds = 0
     public bool Current(long now,int lifetime) =>
         now-Time>=0 && now-Time<=Math.Min(900,lifetime+Math.Clamp(Milliseconds,0,600));
 }
-public sealed record DeviceState(string Actual, string? Error = null)
-{
-    public bool Ready => Actual.Length > 0 && Error == null;
-    public override string ToString() => Error ?? (Ready ? Actual : "未启动");
-}
-
 public interface IProcessor : IDisposable
 {
     string Actual { get; }
+    DeviceState Status=>new(Actual);
     Observation Infer(VideoFrame frame);
 }
 
@@ -116,6 +112,9 @@ public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProces
     static extern int yz_create(uint abi, Pipeline kind,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string device, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
         out IntPtr result, [Out] byte[] message, uint capacity);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    static extern int yz_amd_create(uint abi,AmdProvider provider,Pipeline kind,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string path,out IntPtr result,[Out] byte[] message,uint capacity);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     static extern uint yz_sample_bytes();
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -151,10 +150,22 @@ public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProces
         return Decode(text);
     }
 
+    internal NativeProcessor(Pipeline kind,AmdProvider provider,string path) : base(true)
+    {
+        CheckAbi();
+        Kind=kind;
+        if(yz_amd_create(Abi,provider,kind,Path.GetFullPath(path),out var ptr,message,Capacity)!=0)
+            throw new InvalidOperationException(Decode(message));
+        SetHandle(ptr);
+        Actual=Decode(message);
+    }
+
     public NativeProcessor(Pipeline kind, Backend backend, string path) : base(true)
     {
         CheckAbi();
         Kind=kind;
+        if(backend is not (Backend.CPU or Backend.NPU))
+            throw new ArgumentException("请通过设备检查选择后端");
         if (yz_create(Abi, kind, backend.ToString(), Path.GetFullPath(path), out var ptr, message, Capacity) != 0)
             throw new InvalidOperationException(Decode(message));
         SetHandle(ptr);
@@ -226,10 +237,15 @@ public sealed class InferenceLane : IAsyncDisposable
     public Sample? Latest => latest;
     public DeviceState State => state;
 
-    public InferenceLane(IProcessor processor, int framesPerSecond, Action? completedResult=null)
+    public InferenceLane(IProcessor processor, int framesPerSecond, Action? completedResult=null,
+                         Sample? bridge=null,long after=-1)
     {
         period = 1000 / Math.Clamp(framesPerSecond, 1, 60);
-        state = new(processor.Actual);
+        state=processor.Status;
+        // Preserve the original capture time on the brief hand-off. Only
+        // numeric results may bridge. Never requeue a trial or old frame.
+        latest=bridge is null?null:bridge with { RateHz=0, Milliseconds=0 };
+        next=after+1;
         worker = Task.Run(async () =>
         {
             try
@@ -262,7 +278,7 @@ public sealed class InferenceLane : IAsyncDisposable
                         latest = new(observation, frame.Time,
                             System.Diagnostics.Stopwatch.GetElapsedTime(start,ended).TotalMilliseconds,frame.Width,frame.Height,hz);
                     }
-                    completedResult?.Invoke();
+                    if(!closed) completedResult?.Invoke();
                 }
             }
             catch (Exception ex)

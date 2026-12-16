@@ -18,7 +18,7 @@ internal static class CloseReplay
         using var missing = new VideoFrame(640, 342, 0);
         missing.Bytes.AsSpan().Fill(152);
         var file = new Installed(models, Path.Combine(models, ModelStore.PoseName), Path.Combine(models, ModelStore.Palm.Files.Keys.Single()));
-        var lanes = Enum.GetValues<Pipeline>().Select(p => new InferenceLane(new NativeProcessor(p, Backend.CPU, file.PathFor(p)), p == Pipeline.Face ? 30 : 15)).ToArray();
+        var lanes = new[]{Pipeline.Face,Pipeline.Pose,Pipeline.Palm}.Select(p => new InferenceLane(new NativeProcessor(p, Backend.CPU, file.PathFor(p)), p == Pipeline.Face ? 30 : 15)).ToArray();
         var results = lanes.Select(_ => new List<double>()).ToArray();
         var endToEnd = lanes.Select(_ => new List<long>()).ToArray();
         var delays = Enumerable.Range(0, 8).Select(_ => new List<long>()).ToArray();

@@ -109,7 +109,7 @@ public:
         for(const auto& output:outputs)
             if(!std::all_of(output.begin(),output.end(),[](float v){return std::isfinite(v);}))
                 throw std::runtime_error("AMD NPU 测试输出无效");
-        actual="AMD NPU (Vitis AI, "+std::to_string(count)+" nodes)";
+        actual="AMD NPU (Vitis AI · "+std::to_string(count)+" nodes)";
     }
 
     void infer() override {

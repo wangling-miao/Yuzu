@@ -18,8 +18,19 @@ public sealed record Preferences
     public bool Mirror { get; init; } = true;
     public TrackingMode Mode { get; init; } = TrackingMode.Full;
     public bool PreviewMirror { get; init; } = true;
-    public Backend Face { get; init; } = Backend.CPU;
-    public Backend Pose { get; init; } = Backend.CPU;
+    public Backend Face { get; init; } = Backend.Auto;
+    public Backend Pose { get; init; } = Backend.Auto;
+    public Backend Hand { get; init; } = Backend.Auto;
+    // Null follows the group. Older profiles specifying only a face device
+    // can keep it even when the additional tongue model needs a CPU.
+    public Backend? TongueDevice { get; init; } = Backend.Auto;
+    public Backend? FingerDevice { get; init; }
+    public bool TrackTongue { get; init; } = true;
+    public bool TrackFingers { get; init; } = true;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool UsesFingers=>Mode!=TrackingMode.Face && TrackFingers;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool NeedsPalm=>Mode.UsesPalm() || UsesFingers;
     public PoseVariant PoseModel { get; init; } = PoseVariant.Nano;
     public int FaceRate { get; init; } = 30;
     public int PoseRate { get; init; } = 15;
@@ -32,6 +43,8 @@ public sealed record Preferences
     public double? Left { get; init; }
     public double? Top { get; init; }
     public bool Usable => Complete && Version == 1 && !string.IsNullOrWhiteSpace(CameraId) &&
+        Enum.IsDefined(Hand) && (TongueDevice==null || Enum.IsDefined(TongueDevice.Value)) &&
+        (FingerDevice==null || Enum.IsDefined(FingerDevice.Value)) &&
         Enum.IsDefined(PoseModel) && Enum.IsDefined(Sensitivity) && Enum.IsDefined(Mode) && Enum.IsDefined(Face) && Enum.IsDefined(Pose) && FaceRate is >= 5 and <= 60 && PoseRate is >= 5 and <= 60 &&
         Zero is { Valid: true } && Size is >= .55 and <= 2.5;
 

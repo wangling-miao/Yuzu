@@ -256,7 +256,7 @@ static async Task CheckSession(string modelRoot)
     await recovered.OpenAsync("usb-B");
     await recovered.EnableAsync(new(),(_,_)=>new FakeProcessor(false));
     Require(recovered.BothReady && recovered.Problem(100)==null,"manual CPU restart and camera switch");
-    var prefs=new Preferences { Mode=TrackingMode.Raise,Face=Backend.NPU,Pose=Backend.NPU };
+    var prefs=new Preferences { Mode=TrackingMode.Raise,Face=Backend.NPU,Pose=Backend.NPU,Hand=Backend.CPU };
     await recovered.EnableAsync(prefs,(kind,device)=>
         kind==Pipeline.Palm && device==Backend.CPU?throw new InvalidOperationException("palm unavailable"):new FakeProcessor(false));
     Require(recovered.BothReady && !recovered.ReadyFor(TrackingMode.Raise) && !recovered.ReadyFor(TrackingMode.Wrist) &&
@@ -413,6 +413,11 @@ if (args is ["--blender",var glb])
     Integration.Blender(glb);
     return;
 }
+if(args is ["--devices"])
+{
+    await DeviceTests.Run();
+    return;
+}
 if(args is ["--model-cache",var nanoDir,var largeDir,var handTask])
 {
     await PoseAssay.Cache(nanoDir,largeDir,handTask);
@@ -462,6 +467,7 @@ try
     CheckAvatar(Path.Combine(args[1],"Orbit.glb"),true);
     Integration.Variants(args[1],tmp);
     await ReleaseTests.Run();
+    await DeviceTests.Run();
     await CheckSession(args[0]);
     await CheckInstall(args[0],tmp);
     CheckCpu(args[0],args[1]);
