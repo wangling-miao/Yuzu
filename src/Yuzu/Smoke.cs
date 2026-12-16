@@ -329,7 +329,7 @@ public partial class App
         AvatarCheck.Frame? tongueMint=null,tongueOrbit=null,palmMint=null,palmOrbit=null;
         void InspectPose(int index,AvatarCheck.Frame mint,AvatarCheck.Frame orbit)
         {
-            if(index==0) { mintBase=mint;orbitBase=orbit; }
+            if(index==0 && mintBase==null) { mintBase=mint;orbitBase=orbit; }
             int first=mintBase!.Changed(mint),second=orbitBase!.Changed(orbit);
             if(compared.Add(index) && index is 0 or 1 or 2 or 3)
             {
@@ -353,6 +353,7 @@ public partial class App
                 return count;
             }
             ok&=Swatches(mint,true)>300 && Swatches(orbit,false)>300;
+            if(index==0) ok&=first==0 && second==0;
             if(index is >=1 and <=3)
                 ok&=first>8 && second>8 && first<mintBase.Solid*.2 && second<orbitBase.Solid*.2;
             if(index is >=10 and <=13)
@@ -369,22 +370,12 @@ public partial class App
         var (compare,action,previewA,previewB)=AvatarCheck.Compare(imported);
         compare.Show();
         await Until(()=>compare.IsLoaded && compare.IsVisible,"offline role comparison");
-        var content=(FrameworkElement)compare.Content;
         async Task CapturePose(int move,string file)
         {
             action.SelectedIndex=move;
-            await Task.Delay(100);
-            var snapshot=Snapshot(content,Path.Combine(output,file+".png"));
-            AvatarCheck.Frame Part(Scene view)
-            {
-                var origin=view.TranslatePoint(new Point(),content);
-                int x=(int)Math.Ceiling(origin.X)+1,y=(int)Math.Ceiling(origin.Y)+1;
-                int width=(int)Math.Floor(view.ActualWidth)-3,height=(int)Math.Floor(view.ActualHeight)-3;
-                Check(x>=0 && y>=0 && width>100 && height>100 && x+width<=snapshot.PixelWidth &&
-                    y+height<=snapshot.PixelHeight,"clipped offline role");
-                return AvatarCheck.Region(snapshot,new Int32Rect(x,y,width,height));
-            }
-            InspectPose(move,Part(previewA),Part(previewB));
+            await Task.Delay(240);
+            var (a,b)=ComparisonPixels.Capture(compare,previewA,previewB,Path.Combine(output,file+".png"));
+            InspectPose(move,a,b);
         }
         foreach(int move in Enumerable.Range(0,18)) await CapturePose(move,"compare-"+move);
         for(int repeat=0;repeat<3;repeat++)
