@@ -7,6 +7,38 @@ namespace Yuzu.Tests;
 // This is a robustness measurement, not a benchmark of real webcam accuracy.
 internal static class TongueSweep
 {
+    // Compare both full cycles, not just held endpoints. All candidate lags
+    // use the same inner window. This measures simulated frame lag from
+    // projected motion and filtering, separate from wall time or camera latency.
+    static (float Correlation,int Lag,int Bins) Response(List<(float Input,float Output)> sweep)
+    {
+        const int maxLag=6;
+        (float Correlation,int Lag) best=(-1,0);
+        int n=sweep.Count-2*maxLag;
+        if(n<24) throw new InvalidOperationException("short sweep");
+        for(int lag=0;lag<=maxLag;lag++)
+        {
+            double sx=0,sy=0,xx=0,yy=0,xy=0;
+            for(int t=maxLag;t<sweep.Count-maxLag;t++)
+            {
+                double x=sweep[t].Input,y=sweep[t+lag].Output;
+                sx+=x;
+                sy+=y;
+                xx+=x*x;
+                yy+=y*y;
+                xy+=x*y;
+            }
+            double denom=Math.Sqrt(Math.Max(0,(n*xx-sx*sx)*(n*yy-sy*sy)));
+            if(denom<1e-6) continue;
+            float r=(float)((n*xy-sx*sy)/denom);
+            if(r>best.Correlation) best=(r,lag);
+        }
+        // Count occupied intervals in a fixed range of signed weights.
+        // This catches a two-state sign switch even when timing looks good.
+        int bins=sweep.Select(p=>(int)MathF.Round(p.Output*10f)).Distinct().Count();
+        return (best.Correlation,best.Lag,bins);
+    }
+
     public static void Run(string dir,string file,Backend backend)
     {
         var choice=new Preferences { Mode=TrackingMode.Face,Face=backend,TongueDevice=backend };
@@ -26,6 +58,7 @@ internal static class TongueSweep
             int absent=0,seen=0,fp=0,visible=0,sides=0,direction=0,vertical=0,upDown=0,restored=0;
             float peak=0,last=0,minJaw=1,maxJaw=0;
             List<float> deltas=[];
+            List<(float Input,float Output)> horizontalPath=[],verticalPath=[];
             const int frames=240;
             for(int i=0;i<frames;i++)
             {
@@ -61,6 +94,8 @@ internal static class TongueSweep
                 if(horizontal || upright)
                 {
                     ++seen;
+                    if(horizontal) horizontalPath.Add((wave,q.Horizontal));
+                    if(upright) verticalPath.Add((wave,q.Vertical));
                     if(q.Out>.1f) ++visible;
                     // Test the sign near the extremes, away from the
                     // reversal, where display filter delay matters most.
@@ -84,6 +119,12 @@ internal static class TongueSweep
                 last=q.Out;
             }
             deltas.Sort();
+            var h=Response(horizontalPath);
+            var v=Response(verticalPath);
+            Console.WriteLine($"{name} trajectory x r={h.Correlation:F3} lag={33*h.Lag}ms bins={h.Bins}, "+
+                $"y r={v.Correlation:F3} lag={33*v.Lag}ms bins={v.Bins} (simulated)");
+            if(h.Correlation<.86f || v.Correlation<.86f || h.Lag>4 || v.Lag>4 || h.Bins<7 || v.Bins<7)
+                throw new Exception("continuous tracking and response "+name);
             Console.WriteLine($"{name}: fp {fp}/{absent} speech jaw {minJaw:F2}..{maxJaw:F2}, visible {visible}/{seen}, "+
                 $"lateral {direction}/{sides} vertical {upDown}/{vertical}, release {restored}/19, "+
                 $"peak {peak:F2} delta p95/max {deltas[frames*95/100]:F3}/{deltas[^1]:F3}");

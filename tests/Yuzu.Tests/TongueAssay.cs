@@ -83,7 +83,7 @@ internal static class TongueAssay
         var scores=names.Select(_=>new Scores()).ToArray();
         var filters=names.Select(_=>new Smoother()).ToArray();
         var previous=new TonguePose[names.Length];
-        List<float> step=[],horizontal=[],vertical=[],extension=[];
+        List<float> step=[],motion=[],horizontal=[],vertical=[],extension=[];
         int flipMatch=0,flipUnion=0,unreliable=0;
         long time=0;
         int who=-1,state=-1,index=-1;
@@ -126,7 +126,10 @@ internal static class TongueAssay
                 var pose=filters[variant].At(time,new(input,time),null,zero,false,TrackingMode.Face).Tongue;
                 scores[variant].Add(variant==1 && label is 3 or 4 ? 7-label:label,pose);
                 if(variant==0 && continuous && pose.Out>=.1f && previous[0].Out>=.1f)
+                {
                     step.Add(Math.Abs(pose.Out-previous[0].Out));
+                    motion.Add(float.Hypot(pose.Horizontal-previous[0].Horizontal,pose.Vertical-previous[0].Vertical));
+                }
                 if(variant==1)
                 {
                     var orig=previous[0];
@@ -157,7 +160,7 @@ internal static class TongueAssay
             values.Sort();
             return $"{values[values.Count/2]:F3}/{values[values.Count*95/100]:F3}";
         }
-        Console.WriteLine($"p50/p95 adjacent extension {Stats(step)} count {step.Count}, flipped intersection {flipMatch}/{flipUnion}, "+
+        Console.WriteLine($"p50/p95 adjacent extension {Stats(step)} tip displacement {Stats(motion)} count {step.Count}, flipped intersection {flipMatch}/{flipUnion}, "+
             $"absolute residual x {Stats(horizontal)} y {Stats(vertical)} length {Stats(extension)}");
         if(unreliable!=0 || step.Count==0) throw new InvalidOperationException("exposure guard or static input");
     }
