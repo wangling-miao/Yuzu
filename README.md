@@ -28,9 +28,9 @@ Yuzu 是一款 Windows 3D 桌宠。对着普通摄像头转头、眨眼、说话
 3. 笔记本近景建议选“手腕跟随”。首次跟踪手臂需要你确认许可，向导会从 [Ultralytics](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11n-pose.onnx) 下载并校验约 11.9 MB 的 YOLO11n-Pose。也可以导入相同的官方文件。“只跟踪脸”可直接用随包模型。
 4. 正视镜头，睁眼闭嘴，放松肩膀。完成校准后，先在脸旁举起一只手，露出手腕，再试着左右移动。确认方向后点“进入桌面”。
 
-开发版可选 YOLO11n、s、m 三个姿态模型，约 11.9、40.0、84.0 MB。只需准备所选文件，建议先从轻量版开始。大模型可能让动作延迟增加。重新调姿势时可直接在托盘点“重新校准”。检查新版本可点“检查更新”，前往 GitHub 手动安装。
+右键点“跟踪设置…”可以单独调整口型灵敏度，也能切换 YOLO11n、s、m 三档姿态模型。各档下载约 11.9、40.0、84.0 MB，只需准备选中的文件。建议从轻量档开始，大模型可能增加延迟。
 
-从 0.3.0 升级前，请在托盘退出 Yuzu。升级会保留设置和外部角色路径。原来选了“举手模式”的用户，请在托盘里点“改用手腕跟随”。[安装、升级和卸载说明](docs/START.md#安装更新与卸载)
+在托盘点“检查更新”，可前往 GitHub 手动下载安装。升级前请先退出 Yuzu。原有设置和外部角色路径会保留。换了坐姿或机位，可直接点“重新校准”。[安装、升级和卸载说明](docs/START.md#安装更新与卸载)
 
 ## 界面与动作预览
 
@@ -41,10 +41,17 @@ Yuzu 是一款 Windows 3D 桌宠。对着普通摄像头转头、眨眼、说话
 <p align="center">
   <img src="docs/images/both.png" width="30%" alt="Mint 跟随合成相机里的双手">
   <img src="docs/images/chin.png" width="30%" alt="将手移到下巴时，Mint 的腕部向内转动">
-  <img src="docs/images/cover.png" width="30%" alt="Orbit 的手掌从脸前遮住一只眼睛">
+  <img src="docs/images/tongue.png" width="30%" alt="Mint 张嘴并向下伸舌">
 </p>
 
-截图来自 Windows 版。Mint 的双手和托腮动作由合成画面驱动，Orbit 遮脸时使用离线检查姿势。右键点“检查角色…”，可以用同一组姿势对照不同角色。
+<p align="center">
+  <img src="docs/images/palm.png" width="22%" alt="Orbit 张开手掌">
+  <img src="docs/images/back.png" width="22%" alt="Orbit 翻转手腕，露出手背">
+  <img src="docs/images/fist.png" width="22%" alt="Orbit 握拳">
+  <img src="docs/images/cover.png" width="22%" alt="Orbit 用手掌遮住一只眼睛">
+</p>
+
+截图来自 [Windows 验证版](https://github.com/wangling-miao/Yuzu/actions/runs/49874311638)。Mint 跟随程序生成的画面，Orbit 展示离线检查姿势。右键点“检查角色…”，可用同一组姿势对照自己的角色。
 
 ## 导入角色
 
@@ -55,10 +62,14 @@ Yuzu 自带两个原创角色 [Mint 和 Orbit](docs/EXAMPLES.md)。也可以右�
 ## 常见问题
 
 **手为什么只会抬起？**  
-“举手模式”会触发固定的弯肘动作。请选“手腕跟随”，先从脸侧举手，掌心朝向摄像头。单个镜头通过手掌大小、位置和轨迹估计前后距离。手指随手掌一起移动。双手长时间重叠、袖子较厚或角色手臂较短时，托腮和遮脸可能有偏差。
+“举手模式”会触发固定的弯肘动作。请选“手腕跟随”，先从脸侧举手，掌心朝向摄像头。单个镜头通过手掌大小、位置和轨迹估计前后距离。有指骨的角色可跟随每根手指弯曲。没有指骨时仍能跟随手腕。双手长时间重叠、袖子较厚或角色手臂较短时，托腮和遮脸可能有偏差。
 
 **动作方向反了怎么办？**  
 想让角色像镜中人一样动，在托盘开启“像镜子一样跟随”。“镜像预览”单独控制摄像头画面。
+
+**轻声说话时嘴巴没动，或角色误伸舌头？**
+
+先自然闭嘴，点“重新校准”。仍看不出小动作时，在“跟踪设置…”里把口型灵敏度改为“灵敏”。如果说话时出现误伸舌头，可取消“舌部 · 试验”，点面部旁的“应用”，其他口型会继续跟随。
 
 **偏头时跟丢，或眼睛闭不紧？**  
 短暂丢脸时会先保持姿势，再平滑回正。侧脸角度很大时可能看不清五官。试着把摄像头放到接近眼睛的高度，减少镜片反光，重新校准并试试“校准闭眼”。
@@ -74,4 +85,4 @@ NPU 加载失败时可明确选择“用 CPU 继续”。请检查 Windows 的�
 
 ## 许可
 
-Yuzu 源码、构建脚本和图标采用 [GNU AGPL 第 3 版](LICENSE)（AGPL-3.0-only）。Mint 和 Orbit 采用 [CC0 1.0](docs/CC0-1.0.txt)。程序不附带 YOLO 权重。Google 模型、Ultralytics 权重、运行库和安装组件各自适用其许可，详见 [NOTICE](NOTICE) 和 [第三方说明](THIRD_PARTY.md)。自行导入的角色仍归其权利人所有。
+Yuzu 源码、构建脚本、图标和舌部模型采用 [GNU AGPL 第 3 版](LICENSE)（AGPL-3.0-only）。Mint 和 Orbit 采用 [CC0 1.0](docs/CC0-1.0.txt)。程序不附带 YOLO 权重。Google 模型、Ultralytics 权重、运行库和安装组件各自适用其许可，详见 [NOTICE](NOTICE) 和 [第三方说明](THIRD_PARTY.md)。自行导入的角色仍归其权利人所有。
