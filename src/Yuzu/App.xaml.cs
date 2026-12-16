@@ -126,6 +126,8 @@ public partial class App : Application
         pass.Click+=(_,_)=>SetPass(pet?.ClickThrough!=true);
         menu.Items.Add("找回桌宠并解除穿透",null,(_,_)=>Restore());
         menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add(checkUpdates);
+        checkUpdates.Click+=async (_,_)=>await CheckUpdatesAsync();
         menu.Items.Add(leave);
         leave.Click+=async (_,_)=>await QuitAsync();
         menu.Opening+=(_,_)=>UpdateMenu();

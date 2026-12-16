@@ -413,6 +413,16 @@ if (args is ["--blender",var glb])
     Integration.Blender(glb);
     return;
 }
+if(args is ["--updates"])
+{
+    await ReleaseTests.Run();
+    return;
+}
+if(args is ["--updates-live"])
+{
+    await ReleaseTests.Live();
+    return;
+}
 if (args is ["--verify-downloads"])
 {
     await Integration.Downloads();
@@ -441,6 +451,7 @@ try
     CheckAvatar(Path.Combine(args[1],"Mint.glb"),false);
     CheckAvatar(Path.Combine(args[1],"Orbit.glb"),true);
     Integration.Variants(args[1],tmp);
+    await ReleaseTests.Run();
     await CheckSession(args[0]);
     await CheckInstall(args[0],tmp);
     CheckCpu(args[0],args[1]);
