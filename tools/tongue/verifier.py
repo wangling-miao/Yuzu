@@ -60,10 +60,10 @@ class Guarded(nn.Module):
         self.verifier=verifier
         self.fuse=nn.Linear(17,16)
         with torch.no_grad():
-            # Penalize confidence below 4:1 odds. Apply a rectifier in
-            # logit space to avoid reciprocal or log kernels at runtime.
+            # Only subtract when the independent verifier votes against visibility.
+            # Rectifying its negative logit prevents a boost on uncertain frames.
             self.verifier.margin.weight.neg_()
-            self.verifier.margin.bias.neg_().add_(math.log(4))
+            self.verifier.margin.bias.neg_()
             self.fuse.weight.zero_()
             self.fuse.bias.zero_()
             self.fuse.weight[:,:16].copy_(torch.eye(16))
