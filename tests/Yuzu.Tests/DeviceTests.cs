@@ -95,6 +95,42 @@ internal static class DeviceTests
         Console.WriteLine("PASS driver and catalog policy fixtures, installed-only probe without a runtime, no hardware claim");
     }
 
+    static void Upgrade(string path)
+    {
+        // Synthetic values in the 0.4.2 JSON layout. None of the 0.5
+        // model, provider or speech-noise properties existed yet.
+        File.WriteAllText(path,"""
+            {
+              "Version":1, "Complete":true, "Mode":3, "CameraId":"fixture-042",
+              "Mirror":false, "PreviewMirror":true, "Face":1, "Pose":0,
+              "FaceRate":24, "PoseRate":10, "Size":1.25, "Left":-80, "Top":112,
+              "AvatarPath":"external/Example.glb", "StartTracking":false,
+              "Zero":{
+                "Yaw":-5.5, "Pitch":3.75, "Roll":1, "BlinkL":0.09, "BlinkR":0.13,
+                "ClosedL":0.69, "ClosedR":0.73, "Jaw":0.02, "Smile":0.1,
+                "ShoulderL":0.67, "ShoulderR":0.61, "ShouldersCalibrated":true,
+                "FaceScale":0.62, "ChinDrop":0.44, "ElbowsCalibrated":false,
+                "Lips":{"Width":0.55,"Gap":0.012,"Funnel":0.02,"Pucker":0.07}
+              }
+            }
+            """);
+        var old=Preferences.Load(path);
+        Check(old.Usable && old.Mode==TrackingMode.Wrist && old.Hand==Backend.Auto &&
+            old.For(Pipeline.Hand)==Backend.Auto && old.For(Pipeline.Tongue)==Backend.Auto &&
+            old.Face==Backend.NPU && old.Pose==Backend.CPU && old.PoseModel==PoseVariant.Nano &&
+            old.FaceRate==24 && old.PoseRate==10 && old.Sensitivity==MouthSensitivity.Standard &&
+            old.CameraId=="fixture-042" && !old.StartTracking && old.PreviewMirror && !old.Mirror &&
+            old.Zero.ShoulderL==.67f && old.Zero.ShouldersCalibrated && !old.Zero.ElbowsCalibrated &&
+            !old.Zero.Mouth.Measured && old.Zero.ClosedR==.73f && old.Zero.Lips.Gap==.012f &&
+            old.Left==-80 && old.Top==112 && old.Size==1.25 && old.AvatarPath=="external/Example.glb",
+            "0.4.2 camera, lane, external avatar, face and wrist baselines");
+        var split=old.Change(Pipeline.Palm,Backend.CPU) with {FingerDevice=Backend.NPU};
+        split.Save(path);
+        Check(Preferences.Load(path)==(old with {Hand=Backend.CPU,FingerDevice=Backend.NPU}),
+            "upgrade and change just one group without changing existing settings");
+        Console.WriteLine("PASS 0.4.2 preferences, mixed devices, paused startup preference, external avatar and wrist baseline");
+    }
+
     public static async Task Run()
     {
         Selection();
@@ -125,6 +161,7 @@ internal static class DeviceTests
         string path=Path.Combine(temp,"settings.json");
         try
         {
+            Upgrade(Path.Combine(temp,"old.json"));
             await session.OpenAsync(prefs.CameraId,token);
             int palmCallbacks=0;
             await session.EnableAsync(prefs,(kind,device)=>original[(int)kind-1],()=>Interlocked.Increment(ref palmCallbacks));
