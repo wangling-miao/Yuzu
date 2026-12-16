@@ -122,22 +122,30 @@ public static class HandMotion
         if(wide.Length()/metric is <.25f or >1.8f) return default;
         if(!Frame(world[9]-world[0],wide,sign,out var physical)) return default;
         var rotation=physical;
-        float apparent=Vector3.Distance(im[5],im[17])/pixel;
-        if(apparent>1.7f) return default;
+        float width=Vector3.Distance(im[5],im[17]);
+        float apparent=width/pixel;
+        // When the knuckles point at the lens the wrist-to-MCP projection
+        // contracts, while the transverse span remains observable. Require
+        // a second consistent basis before relying on the metric estimate.
+        if(apparent>4 || width>6000) return default;
+        float shortened=Ramp(1.05f,1.70f,apparent);
+        float reference=Math.Max(pixel,width/1.05f);
         if(Frame(im[9]-im[0],im[5]-im[17],sign,out var image))
         {
             float agreement=Math.Abs(Quaternion.Dot(image,physical));
-            if(agreement<.41f) return default;
+            if(agreement<.41f || shortened>.96f && (agreement<.81f || raw.Score<.86f))
+                return default;
             float broadside=Math.Abs(Vector3.Transform(Vector3.UnitZ,physical).Z);
             float factor=.19f+.66f*Ramp(.18f,.72f,broadside)*Ramp(.21f,.52f,apparent);
-            rotation=Quaternion.Normalize(Quaternion.Slerp(physical,image,factor));
+            rotation=Quaternion.Normalize(Quaternion.Slerp(physical,image,factor*(1-shortened)));
         }
+        else if(shortened>.5f) return default;
         Vector3 radial=Vector3.Transform(Vector3.UnitX,rotation)*-sign;
         Vector3 along=Vector3.Transform(Vector3.UnitY,rotation);
         Vector3 normal=Vector3.Transform(Vector3.UnitZ,rotation);
         var gap=(im[4]-im[8])/pixel;
         float separation=float.Hypot(gap.X,gap.Y);
-        float contact=Ramp(.43f,.15f,separation)*Ramp(.48f,.18f,Math.Abs(gap.Z))*
+        float contact=(1-shortened)*Ramp(.43f,.15f,separation)*Ramp(.48f,.18f,Math.Abs(gap.Z))*
             Ramp(1.25f,.91f,Vector3.Distance(world[4],world[8])/metric);
         Span<DigitPose> result=stackalloc DigitPose[5];
         Span<Vector3> v=stackalloc Vector3[3];
@@ -146,12 +154,12 @@ public static class HandMotion
             for(int j=0;j<3;j++)
             {
                 int i=n*4+1+j;
-                var projected=(im[i+1]-im[i])/pixel;
+                var projected=(im[i+1]-im[i])/reference;
                 var actual=(world[i+1]-world[i])/metric;
                 float length=projected.Length();
                 if(length>1.65f || actual.Length()>1.45f) return default;
                 var visible=length>.015f?projected/length:Vector3.Zero;
-                float useImage=Ramp(.038f,.16f,length)*(.54f+.31f*Ramp(.26f,.75f,Math.Abs(normal.Z)));
+                float useImage=(1-shortened)*Ramp(.038f,.16f,length)*(.54f+.31f*Ramp(.26f,.75f,Math.Abs(normal.Z)));
                 var bone=Vector3.Lerp(Vector3.Normalize(actual),visible,useImage);
                 if(bone.LengthSquared()<.018f) return default;
                 v[j]=Vector3.Normalize(bone);

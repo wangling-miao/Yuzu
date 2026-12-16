@@ -164,6 +164,23 @@ internal static class HandTests
                 Check(Vector3.Distance(h.Normal,n)<.005f && h.Index.Base is >33 and <35,"axial turn "+angle);
                 Check(h.Reflect().Reflect()==h && Vector3.Distance(h.Reflect().Normal,n with {X=-n.X})<.005f,"mirror");
             }
+            foreach(float curl in new[]{0f,.38f,.76f,1f})
+            {
+                var compressed=Build(left,curl:curl);
+                float baseY=compressed.Image[0].Y;
+                for(int j=1;j<21;j++)
+                    compressed.Image[j].Y=baseY+.225f*(compressed.Image[j].Y-baseY);
+                var decoded=HandMotion.Decode(compressed,left);
+                var control=HandMotion.Decode(Build(left,curl:curl),left);
+                Check(decoded.Weight>.95f && Math.Abs(decoded.Index.Middle-control.Index.Middle)<1 &&
+                    Math.Abs(decoded.Little.Base-control.Little.Base)<1 && decoded.Pinch==0,
+                    "short projection preserves individual bends "+curl);
+                compressed.Score=.72f;
+                Check(HandMotion.Decode(compressed,left)==default,"weak shortened palm");
+                compressed.Score=.98f;
+                compressed.Image[0].Y=baseY-31;
+                Check(HandMotion.Decode(compressed,left)==default,"opposed wrist bases");
+            }
             var bad=Build(left);
             bad.World[6]=new(float.NaN,0,0);
             Check(HandMotion.Decode(bad,left)==default,"non-finite");
