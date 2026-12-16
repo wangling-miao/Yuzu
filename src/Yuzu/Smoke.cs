@@ -25,7 +25,7 @@ public partial class App
             var timer=Stopwatch.StartNew();
             while(!ready() && timer.ElapsedMilliseconds<ms) await Task.Delay(40);
             Check(ready(),step+" / "+wizard?.CurrentError+" / "+wizard?.CalibrationInfo.Text+" / "+wizard?.Tracking.Text+
-                $" / {wizard?.FinalState.Text} / {wizard?.CalibrationState} bridges={wizard?.BridgeSteps} left={wizard?.LastPose.Left.Target.Weight:F2} right={wizard?.LastPose.Right.Target.Weight:F2}");
+                $" / {wizard?.FinalState.Text} / {wizard?.CalibrationState} bridges={wizard?.BridgeSteps} left={wizard?.LastPose.Left.Target.Weight:F2} right={wizard?.LastPose.Right.Target.Weight:F2} rightXY={wizard?.LastPose.Right.Target.Position}");
         }
         static void Press(Button b)
         {
@@ -619,9 +619,17 @@ public partial class App
         await Until(()=>w.CurrentStep==4 && w.FinalState.Text.Contains("把手抬到镜头里"),"wrist calibration");
         await Follow(14,"wrist-side",r=>r.Right.Target.Weight>.91f && r.Right.Target.Position.X>.77f && r.Left.Target.Weight<.05f);
         await Until(()=>w.FinalState.Text.Contains("左手跟随中"),"wrist feedback");
-        await Follow(15,"wrist-up",r=>r.Right.Target.Weight>.89f && r.Right.Target.Position.Y>.55f);
-        await Follow(16,"wrist-middle",r=>r.Right.Target.Position.Y<.27f && r.Right.Target.Weight>.85f);
-        await Follow(17,"wrist-down",r=>r.Right.Target.Position.Y<-.14f && r.Right.Target.Weight>.84f);
+        // The generated wrist centres are at 130, 195 and 256 pixels, with
+        // a chin near 237 and a 137px face. With refined joint 0 the middle
+        // target is +.31, not the older palm detector's biased +.23.
+        bool AtHeight(Rig r,int y)=>Math.Abs(r.Right.Target.Position.Y-(237-y)/137f)<.105f;
+        await Follow(15,"wrist-up",r=>r.Right.Target.Weight>.89f && AtHeight(r,130));
+        var high=w.LastPose.Right.Target.Position.Y;
+        await Follow(16,"wrist-middle",r=>r.Right.Target.Weight>.85f && AtHeight(r,195));
+        var mid=w.LastPose.Right.Target.Position.Y;
+        await Follow(17,"wrist-down",r=>r.Right.Target.Weight>.84f && AtHeight(r,256));
+        var low=w.LastPose.Right.Target.Position.Y;
+        Check(high-mid>.27f && mid-low>.25f && high-low>.68f,"three distinct wrist heights");
         await Follow(18,"wrist-inward",r=>r.Right.Target.Position.X<.6f && r.Right.Target.Weight>.84f);
         await Follow(19,"wrist-chin",r=>r.Right.Target.Cup>.63f && r.Right.Target.Axis.X<-.73f && r.Right.Target.Weight>.88f && r.Left.Target.Weight<.02f);
         Page("wrist-chin");
@@ -1005,16 +1013,14 @@ public partial class App
                 using var both=Synthetic.Draw(height:342,nearHands:3,palmOffset:116);
                 using var lowered=Synthetic.Draw(height:342,nearHands:3,palmOffset:127,wristY:291);
                 using var eyes=Synthetic.Draw(height:600,shut:1);
-                VideoFrame Wrist(int x,int y)=>Synthetic.Draw(height:342,nearHands:1,palmOffset:x,wristY:y,foreground:true);
-                using var side=Wrist(146,180);
-                using var up=Wrist(135,130);
-                using var middle=Wrist(125,195);
-                using var down=Wrist(120,256);
-                using var toward=Wrist(68,265);
-                using var chin=Synthetic.Draw(height:342,nearHands:1,palmOffset:42,wristY:270,foreground:true,
-                    handRoll:-1.25f,curl:.35f);
-                using var lift=Wrist(38,216);
-                using var cover=Wrist(22,171);
+                using var side=Synthetic.CloseWrist("side");
+                using var up=Synthetic.CloseWrist("up");
+                using var middle=Synthetic.CloseWrist("middle");
+                using var down=Synthetic.CloseWrist("down");
+                using var toward=Synthetic.CloseWrist("toward");
+                using var chin=Synthetic.CloseWrist("chin");
+                using var lift=Synthetic.CloseWrist("lift");
+                using var cover=Synthetic.CloseWrist("cover");
                 VideoFrame[] sequence=[neutral,open,round,wide,closed,purse,left,blank,full,shrug,right,both,lowered,eyes,
                     side,up,middle,down,toward,chin,lift,cover];
                 try

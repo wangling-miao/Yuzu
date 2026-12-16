@@ -6,6 +6,17 @@ namespace Yuzu.Tests;
 // photograph or recorded inference result is used by this fixture.
 static class Synthetic
 {
+    public static VideoFrame CloseWrist(string phase)
+    {
+        var (x,y)=phase switch {
+            "side"=>(146,180),"up"=>(135,130),"middle"=>(125,195),"down"=>(120,256),
+            "toward"=>(68,265),"chin"=>(42,270),"lift"=>(38,216),"cover"=>(22,171),
+            _=>throw new ArgumentException("Unknown wrist phase",nameof(phase))
+        };
+        return Draw(height:342,nearHands:1,palmOffset:x,wristY:y,foreground:true,
+            handRoll:phase=="chin"?-1.25f:0,curl:phase=="chin"?.35f:0);
+    }
+
     public static VideoFrame Draw(float lift=0, float shut=0, float jaw=0, float roll=0, float? leftBlink=null, float? rightBlink=null,
                                   float mouthWidth=1, float compression=0,float smile=0, int height=480,
                                   float rightLift=0,float shrug=0,int nearHands=0,int palmOffset=164,int wristY=170,float nod=0,bool foreground=false,float handScale=1,float turn=0,

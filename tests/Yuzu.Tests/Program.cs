@@ -361,6 +361,11 @@ if(args is [var wrDir,"--soak-wrist",var wrSeconds,var device])
     await WristReplay.Run(wrDir,int.Parse(wrSeconds),Enum.Parse<Backend>(device));
     return;
 }
+if(args is ["--wrist-detail",var wristModels])
+{
+    WristDetailPath.Run(wristModels);
+    return;
+}
 if(args is ["--hand-pixels",var handDir])
 {
     using var fp=new NativeProcessor(Pipeline.Face,Backend.CPU,handDir);
@@ -509,6 +514,7 @@ try
     await CheckInstall(args[0],tmp);
     CheckCpu(args[0],args[1]);
     DetailInference.Run(args[0],Backend.CPU);
+    WristDetailPath.Run(args[0]);
     TonguePath.Run(args[0],Path.Combine(args[0],"tongue-v1.onnx"),Backend.CPU,false);
 }
 finally { Directory.Delete(tmp,true); }
