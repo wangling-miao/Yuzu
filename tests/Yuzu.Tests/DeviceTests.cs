@@ -61,7 +61,10 @@ internal static class DeviceTests
         Check(new DeviceState("NPU.0",Detail:new("CPU")).Describe(Pipeline.Palm)=="混合 · 掌检测 Intel NPU.0 · 手指 CPU",
             "mixed device label");
         Check(Devices.Family("NPU.0 / CPU")==null && Devices.Family("AMD NPU")==null &&
-            Devices.Family("DirectML")==null && Devices.Family("NPU.0 / NPU.1")==Backend.NPU,"strict execution names");
+            Devices.Family("DirectML")==null && Devices.Family("NPU.0 / NPU.1")==Backend.NPU &&
+            Devices.Family("AMD NPU (Vitis AI · 0 nodes)")==null &&
+            Devices.Family("AMD NPU (Vitis AI · CPU nodes)")==null &&
+            Devices.Family(Amd+" / CPU")==null,"strict execution names");
         Console.WriteLine("PASS simulated selection, independently mixed hand details, missing devices and strict manual choices");
     }
 

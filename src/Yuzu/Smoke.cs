@@ -734,6 +734,13 @@ public partial class App
         Check(settings.Hand.SelectedItem is Backend.CPU && settings.HandState.Text.Contains("手指") &&
             settings.HandState.Text.Contains("CPU") && settings.FaceState.Text.Contains("舌部"),"settings show actual devices");
         Snapshot((FrameworkElement)settings.Content,Path.Combine(output,"tracking-settings.png"));
+        settings.More.IsExpanded=true;
+        await Until(()=>settings.Timing.Text.Contains("手指") && settings.Timing.Text.Contains("舌部") &&
+            settings.Timing.Text.Contains("ms") && settings.FaceState.Text.Contains("帧/秒"),"actual live rates in settings",12000);
+        settings.More.BringIntoView();
+        await Task.Delay(280);
+        Snapshot((FrameworkElement)settings.Content,Path.Combine(output,"tracking-details.png"));
+        settings.More.IsExpanded=false;
         settings.Hand.SelectedItem=Backend.Auto;
         settings.Finger.SelectedItem=Backend.CPU;
         Press(settings.ApplyHand);

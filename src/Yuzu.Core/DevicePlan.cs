@@ -28,8 +28,12 @@ public static class Devices
         var parts=name.Split([',','/'],StringSplitOptions.TrimEntries);
         if(parts.All(s=>Device(s,"CPU"))) return Backend.CPU;
         if(parts.All(s=>Device(s,"NPU"))) return Backend.NPU;
-        if(parts.All(s=>s.StartsWith("AMD NPU (Vitis AI",StringComparison.Ordinal) && s.EndsWith("nodes)")))
-            return Backend.AMD;
+        const string prefix="AMD NPU (Vitis AI · ", suffix=" nodes)";
+        if(parts.All(s=>s.StartsWith(prefix,StringComparison.Ordinal) && s.EndsWith(suffix,StringComparison.Ordinal) &&
+            s.Length>prefix.Length+suffix.Length &&
+            int.TryParse(s.AsSpan(prefix.Length,s.Length-prefix.Length-suffix.Length),
+                System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out int count) &&
+            count>0)) return Backend.AMD;
         return null;
     }
     public static Backend For(this Preferences p,Pipeline kind)=>kind switch {

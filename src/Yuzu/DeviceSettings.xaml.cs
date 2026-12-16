@@ -43,7 +43,10 @@ public partial class DeviceSettings:Window
             SetChoices(draft,host.Available);
             Status.Text=host.Available.Amd?"已连接 AMD 组件。应用后会逐项试跑。":"请查看 AMD 组件状态";
         });
+        var timer=new System.Windows.Threading.DispatcherTimer {Interval=TimeSpan.FromMilliseconds(750)};
+        timer.Tick+=(_,_)=>{ if(!Busy && !closed) RefreshSpeeds(); };
         Loaded+=async (_,_)=>await Work("正在检查设备…",async ()=>{
+            timer.Start();
             await InspectPose();
             await host.DetectAsync(cancel.Token);
             SetChoices(p,host.Available);
@@ -51,6 +54,7 @@ public partial class DeviceSettings:Window
         });
         Closed+=(_,_)=>{
             closed=true;
+            timer.Stop();
             cancel.Cancel();
             if(!Busy) Finish();
         };
@@ -105,14 +109,50 @@ public partial class DeviceSettings:Window
         }
     }
 
+    void RefreshSpeeds()
+    {
+        var s=runtime.Session;
+        var p=runtime.Prefs;
+        long now=Environment.TickCount64;
+        var lines=new List<string>();
+        string Text(Pipeline k,Sample? sample)
+        {
+            if(s==null) return $"暂停中 · 已选{p.For(k).Label()}";
+            var state=s.State(k);
+            if(!state.Ready) return DeviceUi.Lane(k,state);
+            string line=DeviceUi.Lane(k,state);
+            if(sample==null) return line+" · 等待画面";
+            if(!sample.Current(now,900)) return line+" · 等待新画面";
+            if(sample.RateHz>0) line+=$" · {sample.RateHz:0.0} 帧/秒";
+            if(More.IsExpanded)
+            {
+                string lane=k==Pipeline.Palm?"手部":k.Label();
+                string detail=$"{lane}　{state.Actual}　{sample.Milliseconds:0.0} ms";
+                if(state.Detail is {} extra)
+                {
+                    string name=k==Pipeline.Palm?"手指":"舌部";
+                    string measured=sample.Data.Metrics.DetailCount>0?
+                        $"{sample.Data.Metrics.DetailMilliseconds:0.0} ms":"等待入镜";
+                    detail+=$"\n　{name}　{extra.Actual}　{measured}";
+                }
+                lines.Add(detail);
+            }
+            return line;
+        }
+        FaceState.Text=Text(Pipeline.Face,s?.Face);
+        PoseState.Text=Text(Pipeline.Pose,s?.Pose)+" · "+p.PoseModel.Label();
+        HandState.Text=Text(Pipeline.Palm,s?.Palm);
+        bool slow=p.Mode!=TrackingMode.Face && p.PoseModel!=PoseVariant.Nano &&
+            s?.Pose is { RateHz:>0 and <8 } body && body.Current(now,2000);
+        RateHelp.Text=slow?"上半身更新较慢。想让动作更流畅，可以试试轻量档。":"";
+        RateHelp.Visibility=slow?Visibility.Visible:Visibility.Collapsed;
+        Timing.Text=string.Join("\n",lines);
+    }
     void Refresh()
     {
         var s=runtime.Session;
         var p=runtime.Prefs;
-        string Text(Pipeline k)=>s==null?$"暂停中 · 已选{p.For(k).Label()}":"运行中 · "+DeviceUi.Lane(k,s.State(k));
-        FaceState.Text=Text(Pipeline.Face);
-        PoseState.Text=Text(Pipeline.Pose)+" · "+p.PoseModel.Label();
-        HandState.Text=Text(Pipeline.Palm);
+        RefreshSpeeds();
         AmdOptions.Refresh(runtime.Amd);
         Availability.Text=runtime.Available.Intel || runtime.Available.Amd?
             "已检测到 NPU。应用前会逐项检查模型能否运行。":"当前可用设备为 CPU";
@@ -120,7 +160,7 @@ public partial class DeviceSettings:Window
             Availability.Text+="  可在设置向导中更换跟踪方式。";
         Report.Text=string.Join("\n",new[]{operationDetails,s==null?"":DeviceUi.Note(s),runtime.IntelReport}
             .Where(t=>t.Length>0));
-        More.Visibility=Report.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
+        More.Visibility=Report.Text.Length>0 || s!=null?Visibility.Visible:Visibility.Collapsed;
     }
 
     async Task InspectPose()

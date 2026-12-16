@@ -37,7 +37,7 @@ public sealed class WindowsMl(string directory):IDisposable
             hw=await Task.Run(AmdHardware.Inspect,token).ConfigureAwait(false);
             if(!hw.Eligible) return new(hw,hw.Message);
             lock(lifetime)
-                if(bound!=null) return new(hw,"已连接 AMD NPU",HasRuntime:true,Provider:bound);
+                if(bound!=null) return new(hw,"已找到 AMD 组件",HasRuntime:true,Provider:bound);
             ready=await Task.Run(()=>package.Ready,token).ConfigureAwait(false);
             if(!ready)
             {
@@ -54,7 +54,7 @@ public sealed class WindowsMl(string directory):IDisposable
                     throw new OperationCanceledException(token);
                 }
                 bound=candidate;
-                return new(hw,"已连接 AMD NPU",HasRuntime:true,Provider:bound);
+                return new(hw,"已找到 AMD 组件",HasRuntime:true,Provider:bound);
             }
         }
         catch(OperationCanceledException) { throw; }

@@ -85,6 +85,7 @@
                 <ComboBox x:Name="PoseSize" AutomationProperties.Name="选择姿态模型"/>
               </DockPanel>
               <TextBlock x:Name="PoseState" Style="{StaticResource About}"/>
+              <TextBlock x:Name="RateHelp" Visibility="Collapsed" Style="{StaticResource About}"/>
               <TextBlock x:Name="Cache" Style="{StaticResource About}"/>
               <StackPanel x:Name="Acquire" Visibility="Collapsed">
                 <TextBlock Style="{StaticResource About}">
@@ -105,7 +106,10 @@
           <TextBlock x:Name="Availability" Style="{StaticResource About}"/>
           <local:AmdPanel x:Name="AmdOptions"/>
           <Expander x:Name="More" Header="设备详情" Margin="0,6">
-            <TextBlock x:Name="Report" Style="{StaticResource About}" MaxHeight="360"/>
+            <StackPanel>
+              <TextBlock x:Name="Timing" Style="{StaticResource About}"/>
+              <TextBlock x:Name="Report" Style="{StaticResource About}"/>
+            </StackPanel>
           </Expander>
         </StackPanel>
       </ScrollViewer>
