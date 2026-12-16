@@ -396,6 +396,11 @@ if(args is ["--tongue-path",var faceFolder,var tongueFile,var target])
     TonguePath.Run(faceFolder,tongueFile,Enum.Parse<Backend>(target));
     return;
 }
+if(args is ["--tongue-stress",var stressModel,var pixelsDir,var groupStress,var stressDevice])
+{
+    TongueAssay.Stress(stressModel,pixelsDir,groupStress,stressDevice);
+    return;
+}
 if(args is ["--tongue-assay",var tongueModel,var cacheDir,var split,var assayDevice])
 {
     TongueAssay.Run(tongueModel,cacheDir,split,assayDevice);

@@ -64,6 +64,104 @@ internal static class TongueAssay
         }
     }
 
+    // Optional acquisition stress on the same public crops. An 80px ROI
+    // cannot stand in for a complete face detector. Keep synthetic corruption
+    // distinct from the unmodified split and never write any processed frame.
+    public static void Stress(string model,string cache,string split,string device)
+    {
+        int[] ids=split switch {
+            "validation"=>[4,14], "test"=>[7,9,16],_=>throw new ArgumentException("Use validation or test")
+        };
+        if(!Enum.TryParse<Backend>(device,out var key) || key is not (Backend.CPU or Backend.NPU))
+            throw new ArgumentException("CPU or NPU");
+        using var engine=new NativeProcessor(Pipeline.Tongue,key,model);
+        using var labels=new BinaryReader(Open(cache,"groups","<i4","(30231, 3)",12));
+        using var images=Open(cache,"rgb","|u1","(30231, 80, 80, 3)",Bytes);
+        long start=images.Position;
+        var rgb=new byte[Bytes];
+        string[] names=["original","flip","dim42","blur","mask","black"];
+        var scores=names.Select(_=>new Scores()).ToArray();
+        var filters=names.Select(_=>new Smoother()).ToArray();
+        var previous=new TonguePose[names.Length];
+        List<float> step=[],horizontal=[],vertical=[],extension=[];
+        int flipMatch=0,flipUnion=0,unreliable=0;
+        long time=0;
+        int who=-1,state=-1,index=-1;
+        var zero=new Neutral();
+        for(int i=0;i<Rows;i++)
+        {
+            int person=labels.ReadInt32(),label=labels.ReadInt32(),number=labels.ReadInt32();
+            if(!ids.Contains(person)) continue;
+            bool continuous=person==who && state==label && number-index is >=1 and <=3;
+            if(!continuous) filters=names.Select(_=>new Smoother()).ToArray();
+            time+=33L*Math.Clamp(number-index,1,3);
+            who=person;state=label;index=number;
+            images.Position=start+(long)i*Bytes;
+            images.ReadExactly(rgb);
+            using var frame=new VideoFrame(Side,Side,time);
+            var b=frame.Bytes;
+            for(int variant=0;variant<names.Length;variant++)
+            {
+                for(int y=0;y<Side;y++)
+                for(int x=0;x<Side;x++)
+                {
+                    int to=4*(y*Side+x);
+                    int from=3*(y*Side+(variant==1?Side-1-x:x));
+                    for(int c=0;c<3;++c)
+                    {
+                        int p=from+2-c;
+                        byte v=rgb[p];
+                        if(variant==2) v=(byte)(v*.42f);
+                        else if(variant==3 && x>=2 && x<Side-2)
+                            v=(byte)((rgb[p-6]+rgb[p-3]+v+rgb[p+3]+rgb[p+6])/5);
+                        else if(variant==4 && x is >=11 and <=68 && y is >=14 and <=69)
+                            v=(byte)(c==0?78:c==1?92:188);
+                        else if(variant==5) v=(byte)(v*.035f);
+                        b[to+c]=v;
+                    }
+                    b[to+3]=255;
+                }
+                var raw=engine.Infer(frame).Tongue;
+                var input=new Observation { Present=1,Confidence=1,Nose=new(40,22,1),Tongue=raw };
+                var pose=filters[variant].At(time,new(input,time),null,zero,false,TrackingMode.Face).Tongue;
+                scores[variant].Add(variant==1 && label is 3 or 4 ? 7-label:label,pose);
+                if(variant==0 && continuous && pose.Out>=.1f && previous[0].Out>=.1f)
+                    step.Add(Math.Abs(pose.Out-previous[0].Out));
+                if(variant==1)
+                {
+                    var orig=previous[0];
+                    if(orig.Out>=.1f || pose.Out>=.1f) flipUnion++;
+                    if(orig.Out>=.1f && pose.Out>=.1f)
+                    {
+                        horizontal.Add(Math.Abs(orig.Horizontal+pose.Horizontal));
+                        vertical.Add(Math.Abs(orig.Vertical-pose.Vertical));
+                        extension.Add(Math.Abs(orig.Out-pose.Out));
+                        flipMatch++;
+                    }
+                }
+                if(variant==5 && (pose.Out!=0 || raw.Score!=0)) unreliable++;
+                previous[variant]=pose;
+            }
+        }
+        Array.Clear(rgb);
+        Console.WriteLine($"{split} {engine.Actual}, registrations replayed at 33ms, stress transformations applied independently");
+        for(int i=0;i<names.Length;i++)
+        {
+            var s=scores[i];
+            Console.WriteLine($"{names[i]} positive emitted {s.Visible.Skip(2).Sum()}/{s.Counts.Skip(2).Sum()} "+
+                $"direction {s.Correct.Sum()} closed/open false {s.Visible[0]}/{s.Counts[0]} + {s.Visible[1]}/{s.Counts[1]}");
+        }
+        static string Stats(List<float> values)
+        {
+            if(values.Count==0) return "none";
+            values.Sort();
+            return $"{values[values.Count/2]:F3}/{values[values.Count*95/100]:F3}";
+        }
+        Console.WriteLine($"p50/p95 adjacent extension {Stats(step)} count {step.Count}, flipped intersection {flipMatch}/{flipUnion}, "+
+            $"absolute residual x {Stats(horizontal)} y {Stats(vertical)} length {Stats(extension)}");
+        if(unreliable!=0 || step.Count==0) throw new InvalidOperationException("exposure guard or static input");
+    }
+
     public static void Run(string model,string cache,string split,string device)
     {
         int[] ids=split switch {
