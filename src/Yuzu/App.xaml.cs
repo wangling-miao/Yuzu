@@ -98,7 +98,7 @@ public partial class App : Application
             UpdateMenu();
             Notify(selected==TrackingMode.Wrist?"已切换到手腕跟随。从脸旁举起手，再慢慢移到下巴。":"已切换到举手模式。举起手或放下试试。");
         };
-        menu.Items.Add("重新运行设置向导",null,async (_,_)=>await ConfigureAsync());
+        BuildTrackingMenu();
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("导入角色…",null,(_,_)=>Import());
         menu.Items.Add("检查角色…",null,(_,_)=>{
@@ -146,11 +146,11 @@ public partial class App : Application
         var s=runtime.Session;
         bool active=pet?.IsVisible==true && !switching && !exiting;
         var mode=runtime.Prefs.Mode;
-        status.Text=s==null?"摄像头已关闭":!s.ReadyFor(mode)?"准备跟踪…":mode switch {
-            TrackingMode.Face=>$"面部 {s.FaceState.Actual}",
-            TrackingMode.Raise or TrackingMode.Wrist=>$"{(mode==TrackingMode.Wrist?"手腕跟随":"举手模式")} · 面部 {s.FaceState.Actual} · 上半身 {s.PoseState.Actual} · 手掌 {s.PalmState.Actual}",
-            _=>$"面部 {s.FaceState.Actual} · 上半身 {s.PoseState.Actual}"
-        };
+        status.Text=s==null?"摄像头已关闭":!s.ReadyFor(runtime.Prefs)?"准备跟踪…":
+            string.Join(" · ",new[]{Pipeline.Face,Pipeline.Pose,Pipeline.Palm}
+                .Where(runtime.Prefs.Enabled).Select(key=>GroupName(key)+" "+
+                    (s.State(key).Mixed?"混合":s.State(key).Short)));
+        RefreshTrackingMenu(active);
         wristMode.Available=runtime.Prefs.Usable && mode.UsesPalm();
         wristMode.Enabled=active;
         wristMode.Text=mode==TrackingMode.Wrist?"改用举手模式":"改用手腕跟随";
@@ -183,6 +183,7 @@ public partial class App : Application
     }
     void Restore()
     {
+        if(tool?.IsVisible==true) { tool.WindowState=WindowState.Normal;tool.Activate();return; }
         if(wizard!=null) { wizard.WindowState=WindowState.Normal;wizard.Activate();return; }
         if(pet==null) return;
         SetPass(false); pet.Dock(); pet.Show();
@@ -225,6 +226,8 @@ public partial class App : Application
     {
         if (wizard!=null) { Restore(); return; }
         if (switching || exiting) return;
+        bool resume=runtime.Session!=null;
+        bool demo=demoStart>=0;
         switching=true;
         try
         {
@@ -241,7 +244,8 @@ public partial class App : Application
                 try
                 {
                     await ShowPetAsync(w.Entered && !w.OfflineMode);
-                    if(w.OfflineMode) PlayDemo();
+                    if(!w.Entered && resume) await ToggleAsync();
+                    if(w.OfflineMode || !w.Entered && demo) PlayDemo();
                 }
                 catch(Exception error) { ReportFatal(error); }
             };
@@ -265,7 +269,7 @@ public partial class App : Application
         {
             pet=new Pet(prefs);
             pet.Menu=()=>menu.Show(Forms.Cursor.Position);
-            pet.Settings=async ()=>await ConfigureAsync();
+            pet.Settings=OpenSettings;
             pet.RequestExit=async ()=>await QuitAsync();
             pet.Moved=SaveWindow;
         }
@@ -279,6 +283,7 @@ public partial class App : Application
         pet.Show();
         render.Start();
         UpdateMenu();
+        if(!retainCamera && prefs.Usable && runtime.IntelReport.Length==0) _=DiscoverAsync(runtime);
     }
     async Task ToggleAsync()
     {
@@ -290,14 +295,11 @@ public partial class App : Application
         {
             if(runtime.Session!=null) { await runtime.StopAsync(); return; }
             var prefs=runtime.Prefs;
-            var devices=await runtime.Cameras().WaitAsync(TimeSpan.FromSeconds(8),exit.Token);
-            if(!devices.Any(d=>d.Id==prefs.CameraId))
-                throw new InvalidOperationException("找不到上次的摄像头。请重新连接，或在设置向导中换一台。");
-            try { await runtime.OpenAsync(prefs.CameraId,false,exit.Token); }
-            catch(Exception e) { throw new InvalidOperationException(CameraErrors.Describe(e),e); }
-            await runtime.TrackAsync(prefs,exit.Token);
+            var started=await runtime.StartSavedAsync(exit.Token);
+            var hint=DeviceUi.FallbackHint(started);
+            if(hint.Length>0) Notify(hint);
             if(prefs.Mode==TrackingMode.Full && !prefs.Zero.ElbowsCalibrated)
-                Notify("双臂还没有校准。请重新运行设置向导，近景可选手腕跟随。");
+                Notify("双臂还没有校准。请在托盘菜单中选择重新校准。");
         }
         catch(Exception ex)
         {
@@ -333,6 +335,9 @@ public partial class App : Application
         exit.Cancel();
         render.Stop();
         wizard?.Close();
+        tool?.Close();
+        try { await pending.WaitAsync(TimeSpan.FromSeconds(8)); }
+        catch(Exception) { if(testing) code=1; }
         try { if(runtime!=null) await runtime.StopAsync().WaitAsync(TimeSpan.FromSeconds(6)); }
         catch(Exception e)
         {

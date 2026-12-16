@@ -1,0 +1,118 @@
+<Window x:Class="Yuzu.DeviceSettings"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:Yuzu"
+    Title="Yuzu   ·   跟踪设置" WindowStartupLocation="CenterScreen"
+    Width="630" Height="734" MinWidth="494" MinHeight="440"
+    FontFamily="Segoe UI Variable Text, Microsoft YaHei UI" FontSize="14"
+    UseLayoutRounding="True" SnapsToDevicePixels="True">
+  <Window.Resources>
+    <Style x:Key="Section" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="9"/>
+      <Setter Property="Margin" Value="0,0,0,9"/>
+      <Setter Property="Padding" Value="14,10"/>
+    </Style>
+    <Style x:Key="Group" TargetType="TextBlock" BasedOn="{StaticResource LabelText}">
+      <Setter Property="Margin" Value="0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Width" Value="98"/>
+    </Style>
+    <Style x:Key="About" TargetType="TextBlock" BasedOn="{StaticResource Copy}">
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Margin" Value="0,4,0,0"/>
+    </Style>
+    <Style x:Key="Apply" TargetType="Button">
+      <Setter Property="Content" Value="应用"/>
+      <Setter Property="Margin" Value="10,0,0,0"/>
+      <Setter Property="Padding" Value="18,6"/>
+    </Style>
+  </Window.Resources>
+  <Border Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" Padding="24,18">
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+      <StackPanel>
+        <DockPanel>
+          <Button x:Name="Recalibrate" DockPanel.Dock="Right" Click="Calibrate" Content="重新校准" Padding="15,7"/>
+          <Image Source="Brand/yuzu.png" Width="28" Height="28" Margin="0,0,10,0"/>
+          <TextBlock Text="跟踪设置" VerticalAlignment="Center" FontSize="22" FontWeight="SemiBold"/>
+        </DockPanel>
+        <TextBlock Margin="0,9,0,10" Style="{StaticResource Copy}" Text="每次应用一组设置。自动模式会逐项试用 NPU，无法运行的模型会改用 CPU。"/>
+      </StackPanel>
+      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel x:Name="Fields" Margin="0,0,7,0">
+          <Border Style="{StaticResource Section}">
+            <StackPanel>
+              <DockPanel>
+                <TextBlock Text="面部" Style="{StaticResource Group}"/>
+                <Button x:Name="ApplyFace" DockPanel.Dock="Right" Style="{StaticResource Apply}" Click="ApplyGroup" AutomationProperties.Name="应用面部设置"/>
+                <ComboBox x:Name="Face" AutomationProperties.Name="面部设备"/>
+              </DockPanel>
+              <DockPanel Margin="0,5,0,0" x:Name="TongueRow">
+                <TextBlock Text="舌部 · 试验" VerticalAlignment="Center" Width="98"/>
+                <ComboBox x:Name="Tongue" AutomationProperties.Name="舌部设备"/>
+              </DockPanel>
+              <TextBlock x:Name="FaceState" Style="{StaticResource About}"/>
+            </StackPanel>
+          </Border>
+          <Border x:Name="HandCard" Style="{StaticResource Section}">
+            <StackPanel>
+              <DockPanel>
+                <TextBlock Text="手部" Style="{StaticResource Group}"/>
+                <Button x:Name="ApplyHand" DockPanel.Dock="Right" Style="{StaticResource Apply}" Click="ApplyGroup" AutomationProperties.Name="应用手部设置"/>
+                <ComboBox x:Name="Hand" AutomationProperties.Name="手部设备"/>
+              </DockPanel>
+              <DockPanel Margin="0,5,0,0" x:Name="FingerRow">
+                <TextBlock Text="手指" VerticalAlignment="Center" Width="98"/>
+                <ComboBox x:Name="Finger" AutomationProperties.Name="手指设备"/>
+              </DockPanel>
+              <TextBlock x:Name="HandState" Style="{StaticResource About}"/>
+            </StackPanel>
+          </Border>
+          <Border x:Name="PoseCard" Style="{StaticResource Section}">
+            <StackPanel>
+              <DockPanel>
+                <TextBlock Text="上半身" Style="{StaticResource Group}"/>
+                <Button x:Name="ApplyPose" DockPanel.Dock="Right" Style="{StaticResource Apply}" Click="ApplyGroup" AutomationProperties.Name="应用上半身设置"/>
+                <ComboBox x:Name="Pose" AutomationProperties.Name="上半身设备"/>
+              </DockPanel>
+              <DockPanel Margin="0,5,0,0">
+                <TextBlock Text="姿态模型" VerticalAlignment="Center" Width="98"/>
+                <ComboBox x:Name="PoseSize" AutomationProperties.Name="选择姿态模型"/>
+              </DockPanel>
+              <TextBlock x:Name="PoseState" Style="{StaticResource About}"/>
+              <TextBlock x:Name="Cache" Style="{StaticResource About}"/>
+              <StackPanel x:Name="Acquire" Visibility="Collapsed">
+                <TextBlock Style="{StaticResource About}">
+                  <Run Text="从 Ultralytics 的 GitHub 官方仓库下载，或导入相同的 ONNX 文件。模型采用 AGPL-3.0 许可，闭源分发前请取得相应授权。"/>
+                  <Hyperlink Click="License">查看许可 ↗</Hyperlink>
+                </TextBlock>
+                <CheckBox x:Name="Consent" Margin="0,5,0,6" Click="ChangeConsent">
+                  <TextBlock TextWrapping="Wrap" Text="我已了解许可，确认在本机使用所选模型"/>
+                </CheckBox>
+                <WrapPanel>
+                  <Button x:Name="Fetch" Content="下载并校验" Padding="12,6" Click="Install"/>
+                  <Button x:Name="Offline" Content="导入官方文件…" Padding="12,6" Margin="8,0,0,0" Click="Install"/>
+                </WrapPanel>
+                <ProgressBar x:Name="Bar" Maximum="1" Height="5" Margin="0,6,0,0" Visibility="Collapsed"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+          <TextBlock x:Name="Availability" Style="{StaticResource About}"/>
+          <local:AmdPanel x:Name="AmdOptions"/>
+          <Expander x:Name="More" Header="设备详情" Margin="0,6">
+            <TextBlock x:Name="Report" Style="{StaticResource About}" MaxHeight="360"/>
+          </Expander>
+        </StackPanel>
+      </ScrollViewer>
+      <DockPanel Grid.Row="2" Margin="0,10,0,0">
+        <Button x:Name="Done" DockPanel.Dock="Right" Click="Dismiss" Content="关闭" Style="{StaticResource ActionButton}"/>
+        <TextBlock x:Name="Status" Style="{StaticResource Copy}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+      </DockPanel>
+    </Grid>
+  </Border>
+</Window>

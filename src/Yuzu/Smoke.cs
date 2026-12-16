@@ -463,12 +463,16 @@ public partial class App
         Mark("verified packaged face and offline pose import, camera re-open");
         if(!NativeProcessor.Probe().Contains("\nNPU",StringComparison.Ordinal))
         {
-            w.FaceDevice.SelectedItem=Backend.NPU;
+            Check(!w.FaceDevice.Items.Contains(Backend.NPU) && !w.HandDevice.Items.Contains(Backend.NPU),
+                "unavailable NPU hidden from fresh choices");
+            // Restore an explicit preference saved on a different machine.
+            DeviceUi.BackendBox(w.FaceDevice,Backend.NPU,available:runtime.Available);
             Press(w.Next);
             await Until(()=>!w.Busy,"NPU failure",45000);
             Check(w.CurrentStep==2 && w.BackendInfo.Text.Contains("NPU") && runtime.Session==null,
                 "missing NPU must not fall back to CPU");
-            Check(w.UseCpu.IsVisible && w.FaceDevice.SelectedItem is Backend.NPU && w.BodyDevice.SelectedItem is Backend.CPU,
+            Check(w.UseCpu.IsVisible && w.FaceDevice.SelectedItem is Backend.NPU && w.BodyDevice.SelectedItem is Backend.Auto &&
+                w.HandDevice.SelectedItem is Backend.Auto,
                 "device choice must be preserved until user retries");
             Page("npu-missing");
             var cpuBottom=w.UseCpu.TranslatePoint(new Point(0,w.UseCpu.ActualHeight),w);
@@ -488,7 +492,8 @@ public partial class App
         w.LiveChoice.SelectedIndex=(int)TrackingMode.Raise;
         await Until(()=>!w.Busy && w.Next.IsEnabled && runtime.Session?.PalmState.Ready==true && w.Tracking.Text.Contains("校准时请放下手") && !w.Tracking.Text.Contains("把手抬到镜头里"),
             "near mode",45000);
-        Check(runtime.Session!.PalmState.Actual.StartsWith("CPU") && !w.Tracking.Text.Contains("上半身已跟踪"),"hand device separate");
+        Check(runtime.Session!.PalmState.Actual.StartsWith("CPU") && runtime.Session.PalmState.Detail?.Device==Backend.CPU &&
+            runtime.Session.FaceState.Detail?.Ready==true && !w.Tracking.Text.Contains("上半身已跟踪"),"hand and tongue devices separate");
         Page("raise");
         Mark("full calibration rejects cropped wrists, explicit close-up and palm CPU ready");
         var calibrationTimer=Stopwatch.StartNew();
@@ -631,7 +636,7 @@ public partial class App
         Press(w.Previous);
         await Until(()=>w.CurrentStep==3 && !w.Busy && w.Next.IsEnabled,"recalibration page");
         w.LiveChoice.SelectedIndex=(int)TrackingMode.Full;
-        await Until(()=>!w.Busy && w.Next.IsEnabled && runtime.Session?.PalmState.Ready==false,"stop supplemental detector",45000);
+        await Until(()=>!w.Busy && w.Next.IsEnabled && runtime.Session?.PalmState.Detail?.Ready==true,"full mode retains finger tracking",45000);
         await Until(()=>w.Tracking.Text.Contains("手肘 2 / 2") && w.Tracking.Text.Contains("手腕 2 / 2"),"updated joint counters");
         Snapshot((FrameworkElement)w.Content,Path.Combine(output,"calibration.png"));
         lastMark=-1;
@@ -653,7 +658,7 @@ public partial class App
         await Task.Delay(650);
         var eyeShot=Page("closed-eyes");
         CheckDetailRows(eyeShot,w.BlinkSignals,2);
-        CheckDetailRows(eyeShot,w.LaneRates,2);
+        CheckDetailRows(eyeShot,w.LaneRates,3);
         w.BlinkDetails.IsExpanded=false;
         Mark("separate eye calibration from generated closed eyes reaches both complete weights");
         await Follow(9,"shrug",r=>r.Right.Lift>.069f && Math.Abs(r.Left.Lift)<.012f);
@@ -677,6 +682,75 @@ public partial class App
         }
         menu.Close();
         Mark("tray menu renders actions and actual execution devices");
+        var appSession=runtime.Session!;
+        int openAtMenu=opens;
+        long poseAtMenu=appSession.Pose?.Time??0;
+        long faceAtMenu=appSession.Face?.Time??0;
+        Check(compute.Enabled && recalibrate.Enabled && groups[Pipeline.Palm].Text?.Contains("手指")==true &&
+            choices[(Pipeline.Palm,Backend.Auto)].Checked,"tray lists actual child devices and selected preference");
+        choices[(Pipeline.Palm,Backend.CPU)].PerformClick();
+        await Until(()=>!switching && runtime.Prefs.Hand==Backend.CPU &&
+            appSession.PalmState.Detail?.Device==Backend.CPU && appSession.Face?.Time>faceAtMenu &&
+            appSession.Pose?.Time>poseAtMenu,"running tray hand switch",45000);
+        Check(runtime.Session==appSession && opens==openAtMenu && choices[(Pipeline.Palm,Backend.CPU)].Checked,
+            "tray switch preserves session and peers");
+        Mark("tray hand CPU choice reached both warmed models without replacing camera or stopping face and pose");
+        settingsItem.PerformClick();
+        await Until(()=>tool is DeviceSettings { IsLoaded:true,Busy:false },"tracking settings");
+        var settings=(DeviceSettings)tool!;
+        Check(settings.Hand.SelectedItem is Backend.CPU && settings.HandState.Text.Contains("手指") &&
+            settings.HandState.Text.Contains("CPU") && settings.FaceState.Text.Contains("舌部"),"settings show actual devices");
+        Snapshot((FrameworkElement)settings.Content,Path.Combine(output,"tracking-settings.png"));
+        settings.Hand.SelectedItem=Backend.Auto;
+        settings.Finger.SelectedItem=Backend.CPU;
+        Press(settings.ApplyHand);
+        await Until(()=>!settings.Busy && runtime.Prefs.Hand==Backend.Auto && runtime.Prefs.FingerDevice==Backend.CPU,
+            "per-child hand selection",45000);
+        Check(runtime.Session==appSession && opens==openAtMenu,"settings kept camera");
+        var known=runtime.Prefs;
+        using(var reloaded=new Runtime(runtime.DataPath))
+            Check(reloaded.Prefs==known,"hand preference restored");
+        if(!runtime.Available.Amd)
+        {
+            DeviceUi.BackendBox(settings.Hand,Backend.AMD,available:runtime.Available);
+            Press(settings.ApplyHand);
+            await Until(()=>!settings.Busy && settings.Status.Text.Contains("保留"),"failed AMD trial",45000);
+            Check(runtime.Prefs==known && runtime.Session==appSession && appSession.PalmState.Ready,
+                "failed switch preserved live hand tracking");
+            Snapshot((FrameworkElement)settings.Content,Path.Combine(output,"keep-device.png"));
+            settings.Hand.SelectedItem=known.Hand;
+        }
+        settings.PoseSize.SelectedItem=PoseVariant.Small;
+        await Until(()=>!settings.Busy && settings.Acquire.IsVisible,"uninstalled pose variant");
+        Check(!settings.Offline.IsEnabled && !settings.ApplyPose.IsEnabled,"pose variant requires consent and verification");
+        settings.Consent.IsChecked=true;
+        settings.Consent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        settings.PickModel=_=>Path.Combine(weights,ModelStore.PoseName);
+        Press(settings.Offline);
+        await Until(()=>!settings.Busy && settings.Status.Text.Contains("校验失败"),"mismatched model digest");
+        Check(!settings.ApplyPose.IsEnabled && runtime.Prefs==known && appSession.PoseState.Ready &&
+            opens==openAtMenu && runtime.Session==appSession,"wrong pose leaves choice, stream and session intact");
+        settings.Acquire.BringIntoView();
+        await Task.Delay(180);
+        Snapshot((FrameworkElement)settings.Content,Path.Combine(output,"pose-variant-error.png"));
+        settings.PoseSize.SelectedItem=PoseVariant.Nano;
+        await Until(()=>!settings.Busy && settings.ApplyPose.IsEnabled && !settings.Acquire.IsVisible,"cached nano");
+        Mark("settings device persistence, failed trial recovery, explicit model consent, reject wrong size and reuse cache");
+        Press(settings.Recalibrate);
+        await Until(()=>tool is Recalibrate {IsLoaded:true},"settings calibration entry");
+        var editor=(Recalibrate)tool!;
+        Check(wizard==null && editor.Preview.Source==null && opens==openAtMenu,"independent entry without initial preview");
+        Press(editor.Open);
+        await Until(()=>editor.Preview.Source!=null && editor.Actions.IsEnabled,"borrow running camera");
+        Press(editor.Neutral);
+        await Until(()=>editor.Apply.IsEnabled,"independent neutral",17000);
+        Snapshot((FrameworkElement)editor.Content,Path.Combine(output,"recalibration.png"));
+        Press(editor.Undo);
+        await Until(()=>!switching && tool==null,"cancel recalibration");
+        Check(runtime.Prefs==known && runtime.Session==appSession && opens==openAtMenu &&
+            appSession.TakePreview()==null,"cancel discards draft and disables preview");
+        Mark("settings recalibration preview borrows original session and cancellation discards a ready draft");
+
         render.Stop();
         foreach(string name in new[]{"Mint","Orbit"})
         {
@@ -705,6 +779,35 @@ public partial class App
         Mark("scale, reposition, Win32 pass-through, tray restore, topmost");
         await ToggleAsync();
         Check(runtime.Session==null && releases==opens,"pause and release");
+        int pausedAt=opens;
+        var savedAtPause=runtime.Prefs;
+        recalibrate.PerformClick();
+        await Until(()=>tool is Recalibrate {IsLoaded:true},"tray calibration entry");
+        editor=(Recalibrate)tool!;
+        Check(opens==pausedAt && runtime.Session==null && editor.Preview.Source==null,"paused preview needs start");
+        occupied=true;
+        Press(editor.Open);
+        await Until(()=>editor.Open.IsEnabled && editor.Hint.Text.Contains("占用"),"recalibration camera busy");
+        Check(runtime.Prefs==savedAtPause && runtime.Session==null && releases==opens && !editor.Apply.IsEnabled,
+            "failed preview does not save or leave camera open");
+        occupied=false;
+        Volatile.Write(ref stimulus,8);
+        Press(editor.Open);
+        await Until(()=>editor.Preview.Source!=null && editor.Actions.IsEnabled,"start paused preview",60000);
+        Press(editor.Neutral);
+        await Until(()=>editor.Apply.IsEnabled,"paused neutral",17000);
+        Press(editor.Blink);
+        Volatile.Write(ref stimulus,13);
+        await Until(()=>editor.Apply.IsEnabled && editor.Hint.Text.Contains("已记下闭眼"),"independent eyes",8000);
+        Press(editor.Apply);
+        await Until(()=>tool==null && !switching && releases==opens,"saved paused preview exits");
+        Check(editor.Saved && runtime.Prefs.Zero.ClosedL>0 && runtime.Prefs.Zero.ElbowsCalibrated &&
+            runtime.Prefs==(savedAtPause with { Zero=runtime.Prefs.Zero }) && runtime.Session==null,
+            "paused recalibration changed only baseline");
+        using(var reloaded=new Runtime(runtime.DataPath)) Check(reloaded.Prefs==runtime.Prefs,"saved calibration survived restart");
+        Volatile.Write(ref stimulus,8);
+        Mark("tray preview opt-in, busy recovery, arm and eyes save only the new baseline, restores paused camera");
+
         await ToggleAsync();
         Check(runtime.Session?.BothReady==true,"restart");
         Mark("pause, camera release and restart");
