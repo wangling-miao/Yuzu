@@ -326,7 +326,6 @@ public partial class App
         File.Copy(Runtime.Bundled("Orbit"),imported);
         AvatarCheck.Frame? mintBase=null,orbitBase=null;
         var compared=new HashSet<int>();
-        int displayed=-1;
         AvatarCheck.Frame? tongueMint=null,tongueOrbit=null,palmMint=null,palmOrbit=null;
         void InspectPose(int index,AvatarCheck.Frame mint,AvatarCheck.Frame orbit)
         {
@@ -342,6 +341,18 @@ public partial class App
             var note=$"offline pose {index}, changed pixels Mint={first}/{mintBase.Solid} ({mint.Detail}) Orbit={second}/{orbitBase.Solid} ({orbit.Detail})";
             bool ok=mint.Solid>1000 && orbit.Solid>1000 && mint.Colorful>500 && orbit.Colorful>500 &&
                 mint.ZeroAlphaRgb==0 && orbit.ZeroAlphaRgb==0;
+            // A red cast or stripes can still change only the expected eye.
+            // Require the scarf and teal or gold surfaces in both fixtures.
+            int Swatches(AvatarCheck.Frame frame,bool teal)
+            {
+                int count=0;
+                var p=frame.Pixels;
+                for(int i=0;i<p.Length;i+=4)
+                    if(p[i+3]>=245 && (teal?p[i+1]>130 && p[i+1]>p[i+2]+55 && p[i]>95:
+                        p[i+2]>185 && p[i+1]>120 && p[i+1]>p[i]+65)) count++;
+                return count;
+            }
+            ok&=Swatches(mint,true)>300 && Swatches(orbit,false)>300;
             if(index is >=1 and <=3)
                 ok&=first>8 && second>8 && first<mintBase.Solid*.2 && second<orbitBase.Solid*.2;
             if(index is >=10 and <=13)
@@ -354,30 +365,32 @@ public partial class App
                 File.AppendAllText(Path.Combine(output,"smoke.txt"),"FAIL "+note+"\n");
                 depthFailures.Add(note);
             }
-            displayed=index;
         }
-        var (compare,action)=AvatarCheck.Compare(imported,InspectPose);
+        var (compare,action,previewA,previewB)=AvatarCheck.Compare(imported);
         compare.Show();
         await Until(()=>compare.IsLoaded && compare.IsVisible,"offline role comparison");
-        foreach(int move in Enumerable.Range(0,18))
+        var content=(FrameworkElement)compare.Content;
+        async Task CapturePose(int move,string file)
         {
             action.SelectedIndex=move;
-            await Until(()=>displayed==move,"offline pose "+move);
-            await Task.Delay(70);
-            Snapshot((FrameworkElement)compare.Content,Path.Combine(output,$"compare-{move}.png"));
+            await Task.Delay(100);
+            var snapshot=Snapshot(content,Path.Combine(output,file+".png"));
+            AvatarCheck.Frame Part(Scene view)
+            {
+                var origin=view.TranslatePoint(new Point(),content);
+                int x=(int)Math.Ceiling(origin.X)+1,y=(int)Math.Ceiling(origin.Y)+1;
+                int width=(int)Math.Floor(view.ActualWidth)-3,height=(int)Math.Floor(view.ActualHeight)-3;
+                Check(x>=0 && y>=0 && width>100 && height>100 && x+width<=snapshot.PixelWidth &&
+                    y+height<=snapshot.PixelHeight,"clipped offline role");
+                return AvatarCheck.Region(snapshot,new Int32Rect(x,y,width,height));
+            }
+            InspectPose(move,Part(previewA),Part(previewB));
         }
-        // Evicted entries must survive a second render. During a rapid
-        // selection burst only the last requested pose should reach the UI.
-        foreach(int index in new[]{0,3,4,5,7,6,2,1})
-        {
-            action.SelectedIndex=index;
-            await Until(()=>displayed==index,"regenerated comparison "+index);
-        }
+        foreach(int move in Enumerable.Range(0,18)) await CapturePose(move,"compare-"+move);
         for(int repeat=0;repeat<3;repeat++)
         foreach(int index in new[]{14,17,0,3,4,5,7,6,2,1,12}) action.SelectedIndex=index;
-        await Until(()=>displayed==12,"latest comparison selection");
-        await Task.Delay(180);
-        Check(displayed==12,"obsolete preview replaced a new selection");
+        await CapturePose(1,"compare-wink-again");
+        await CapturePose(0,"compare-neutral-again");
         action.SelectedIndex=13;
         compare.Close();
         Check(runtime.Session==null && opens==0,"offline comparison must leave the camera closed");

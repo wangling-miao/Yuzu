@@ -1,5 +1,4 @@
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 using System.Windows.Media.Media3D;
 
 namespace Yuzu;
@@ -149,8 +148,22 @@ internal sealed class AvatarCheck
         target.Render(scene);
         byte[] data=new byte[side*side*4];
         target.CopyPixels(data,side*4,0);
+        return Analyze(data,side,side);
+    }
+
+    // UI smoke reads only the two rendered subregions of its own WPF
+    // window. It does not capture the desktop or a camera surface.
+    internal static Frame Region(BitmapSource page,Int32Rect rect)
+    {
+        byte[] data=new byte[checked(rect.Width*rect.Height*4)];
+        page.CopyPixels(rect,data,rect.Width*4,0);
+        return Analyze(data,rect.Width,rect.Height);
+    }
+
+    static Frame Analyze(byte[] data,int w,int h)
+    {
         // Share immutable pixels with the window, never its render target.
-        var bitmap=BitmapSource.Create(side,side,96,96,PixelFormats.Pbgra32,null,data,side*4);
+        var bitmap=BitmapSource.Create(w,h,96,96,PixelFormats.Pbgra32,null,data,w*4);
         bitmap.Freeze();
         int count=0,white=0,color=0;
         for(int i=0;i<data.Length;i+=4)
@@ -165,85 +178,40 @@ internal sealed class AvatarCheck
         return new(bitmap,data,count,white,color);
     }
 
-    // Keep the WPF synchronous 3D channel away from the live window
-    // compositor, the selector event and unrelated UI snapshots. Only frozen
-    // bitmaps and numeric statistics leave this single, serial render thread.
-    sealed class PreviewWorker : IDisposable
+    internal static (Window Dialog,ComboBox Choice,Scene Mint,Scene Other) Compare(string path)
     {
-        readonly TaskCompletionSource<Dispatcher> ready=new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public PreviewWorker()
-        {
-            var thread=new Thread(()=>
-            {
-                try
-                {
-                    ready.TrySetResult(Dispatcher.CurrentDispatcher);
-                    Dispatcher.Run();
-                }
-                catch(Exception e) { ready.TrySetException(e); }
-            }) { IsBackground=true, Name="Yuzu · 角色预览" };
-            thread.SetApartmentState(ApartmentState.STA);
-            thread.Start();
-        }
-        public async Task<(Frame,Frame)> Draw(AvatarCheck reference,AvatarCheck other,Rig rig,CancellationToken token)
-        {
-            var queue=await ready.Task;
-            token.ThrowIfCancellationRequested();
-            return await queue.InvokeAsync(()=>
-            {
-                token.ThrowIfCancellationRequested();
-                var a=reference.Render(rig);
-                token.ThrowIfCancellationRequested();
-                var b=other.Render(rig);
-                return (a,b);
-            },DispatcherPriority.Normal,token);
-        }
-        public void Dispose()
-        {
-            _=ready.Task.ContinueWith(t=>t.Result.BeginInvokeShutdown(DispatcherPriority.Send),
-                CancellationToken.None,TaskContinuationOptions.OnlyOnRanToCompletion,TaskScheduler.Default);
-        }
-    }
-
-    internal static (Window Dialog,ComboBox Choice) Compare(string path,
-        Action<int,Frame,Frame>? inspect=null)
-    {
-        var mint=new AvatarCheck(Runtime.DefaultModel);
-        var selected=new AvatarCheck(path);
+        // Use the same long-lived viewport as the overlay. WPF's synchronous
+        // RenderTargetBitmap path on transient 3D scenes has produced color
+        // corruption and native faults. Never use it for the user's preview.
         var card=new Window { Title="Yuzu · 检查角色",Width=820,Height=615,
-            MaxWidth=SystemParameters.WorkArea.Width,MaxHeight=SystemParameters.WorkArea.Height,
+            MinWidth=460,MinHeight=385,UseLayoutRounding=true,
             WindowStartupLocation=WindowStartupLocation.CenterScreen,FontFamily=new FontFamily("Microsoft YaHei UI"),
             FontSize=14 };
+        DeviceUi.Fit(card);
         var root=new StackPanel { Margin=new Thickness(22) };
-        var compare=new Grid { Height=Math.Clamp(SystemParameters.WorkArea.Height-290,200,354) };
+        var compare=new Grid { Height=Math.Clamp(SystemParameters.WorkArea.Height-270,190,354),Margin=new Thickness(0,7,0,0) };
         compare.ColumnDefinitions.Add(new()); compare.ColumnDefinitions.Add(new());
-        var grid=new Grid();
+        var grid=new Grid { Margin=new Thickness(0,9,0,0) };
         grid.ColumnDefinitions.Add(new()); grid.ColumnDefinitions.Add(new());
-        var cache=new Dictionary<int,(Frame,Frame)>();
-        PreviewWorker? worker=null;
-        CancellationTokenSource? request=null;
-        bool closed=false;
-        var status=new TextBlock { VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(14,5,0,0),
-            TextWrapping=TextWrapping.Wrap };
-        var recent=new Queue<int>();
+        var scenes=new[]{new Scene(),new Scene()};
+        scenes[0].Replace(new ModelView(Glb.Load(Runtime.DefaultModel)));
+        scenes[1].Replace(new ModelView(Glb.Load(path)));
         var options=new ComboBox { ItemsSource=new[] {
                 "自然睁眼","角色左眼闭合","角色右眼闭合","双眼闭合","抬起角色左手","低头并闭眼","手掌移到脸前","手掌托住下巴",
                 "轻轻张嘴","伸舌","舌尖向角色左侧","舌尖向角色右侧","舌尖向上","舌尖向下","摊开手掌","翻向手背","握拳","伸出食指"
             },
             SelectedIndex=0,Margin=new Thickness(0,12,0,5),MinWidth=195,HorizontalAlignment=HorizontalAlignment.Left };
-        var images=new[]{new Image(),new Image()};
-        var labels=new[]{new TextBlock(),new TextBlock()};
         for(int i=0;i<2;i++)
         {
-            Grid.SetColumn(images[i],i); Grid.SetColumn(labels[i],i);
-            compare.Children.Add(images[i]); grid.Children.Add(labels[i]);
-            labels[i].TextWrapping=TextWrapping.Wrap;
+            var panel=new Border { Margin=new Thickness(i==0?0:6,0,i==0?6:0,0), CornerRadius=new CornerRadius(12),
+                Background=new SolidColorBrush(Color.FromArgb(25,108,130,138)),Child=scenes[i] };
+            var label=new TextBlock {Text=i==0?"Mint":Path.GetFileName(path),
+                TextTrimming=TextTrimming.CharacterEllipsis,FontWeight=FontWeights.SemiBold,Margin=new Thickness(7,0,7,0)};
+            Grid.SetColumn(panel,i); Grid.SetColumn(label,i);
+            compare.Children.Add(panel); grid.Children.Add(label);
         }
-        async void Paint()
+        void Paint()
         {
-            if(closed || !card.IsLoaded) return;
-            request?.Cancel();
-            using var current=request=new CancellationTokenSource();
             var rig=options.SelectedIndex switch {
                 1=>Rig.Neutral with { RightEye=1 },
                 2=>Rig.Neutral with { LeftEye=1 },
@@ -264,57 +232,18 @@ internal sealed class AvatarCheck
                 17=>DemoMotion.At(18),
                 _=>Rig.Neutral
             };
-            int pose=options.SelectedIndex;
-            try
-            {
-                if(pose<0) return;
-                if(!cache.TryGetValue(pose,out var frames))
-                {
-                    status.Text="正在生成预览…";
-                    frames=await (worker??=new()).Draw(mint,selected,rig,current.Token);
-                    if(closed || current.IsCancellationRequested || request!=current) return;
-                    cache[pose]=frames;
-                    recent.Enqueue(pose);
-                    if(recent.Count>8) cache.Remove(recent.Dequeue());
-                }
-                var (test,sample)=frames;
-                images[0].Source=test.Bitmap; images[1].Source=sample.Bitmap;
-                labels[0].Text=$"Mint\n{test.Summary}";
-                labels[1].Text=$"{Path.GetFileName(path)}\n{sample.Summary}";
-                status.Text="";
-                inspect?.Invoke(pose,test,sample);
-            }
-            catch(OperationCanceledException) when(closed || current.IsCancellationRequested) { }
-            catch(Exception e)
-            {
-                if(!closed && request==current)
-                {
-                    images[0].Source=images[1].Source=null;
-                    labels[0].Text=labels[1].Text="";
-                    status.Text=Runtime.AvatarIssue(e);
-                }
-            }
-            finally { if(request==current) request=null; }
+            foreach(var scene in scenes) scene.Set(rig,0,false);
         }
         options.SelectionChanged+=(_,_)=>Paint();
         root.Children.Add(new TextBlock { Text="对比角色",FontSize=23,FontWeight=FontWeights.SemiBold });
         root.Children.Add(new TextBlock { Text="选择动作，对比两个角色的表现。舌头和手指动作需要角色有相应的表情和骨骼。",TextWrapping=TextWrapping.Wrap });
-        var navigation=new DockPanel();
-        navigation.Children.Add(options);
-        navigation.Children.Add(status);
-        root.Children.Add(navigation); root.Children.Add(compare); root.Children.Add(grid);
-        var scroll=new ScrollViewer { Content=root,VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
-        scroll.SetResourceReference(Control.BackgroundProperty,"SolidBackgroundFillColorBaseBrush");
-        card.Content=scroll;
-        card.Loaded+=(_,_)=>Paint();
-        card.Closed+=(_,_)=>
-        {
-            closed=true;
-            request?.Cancel();
-            worker?.Dispose();
-            cache.Clear();
-        };
-        return (card,options);
+        root.Children.Add(options); root.Children.Add(compare); root.Children.Add(grid);
+        var scroll=new ScrollViewer {Content=root,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var surface=new Border {Child=scroll};
+        surface.SetResourceReference(Border.BackgroundProperty,"SolidBackgroundFillColorBaseBrush");
+        card.Content=surface;
+        Paint();
+        return (card,options,scenes[0],scenes[1]);
     }
 
     public static bool Show(string path)
