@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Channels;
@@ -6,7 +8,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Yuzu.Core;
 
-public enum Pipeline { Face = 1, Pose = 2, Palm = 3 }
+public enum Pipeline { Face = 1, Pose = 2, Palm = 3, Tongue = 4, Hand = 5 }
 public enum Backend { CPU, NPU }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
@@ -27,6 +29,24 @@ public readonly record struct PalmShape(Joint Middle, float Size);
 public readonly record struct Features(Joint Chin, float FaceWidth, PalmShape First, PalmShape Second);
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
+public readonly record struct TongueInput(float Score, float Extension, float Horizontal, float Vertical,
+    float RootX=0, float RootY=0, float TipX=0, float TipY=0);
+
+[InlineArray(21)]
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+public struct Points21
+{
+    Vector3 element;
+}
+
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+public struct HandInput
+{
+    public float Score, SubjectLeft;
+    public Points21 Image, World;
+}
+
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
 public struct Observation
 {
     public uint Present;
@@ -34,6 +54,8 @@ public struct Observation
     public Joint Nose, ShoulderL, ShoulderR, ElbowL, ElbowR, WristL, WristR;
     public LipInput Lips;
     public Features Geometry;
+    public TongueInput Tongue;
+    public HandInput FirstHand, SecondHand;
     public readonly bool Seen => Present == 1 && Confidence >= .45f;
 }
 
@@ -67,6 +89,19 @@ public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProces
     const int Capacity = 4096;
     readonly byte[] message = new byte[Capacity];
     public string Actual { get; }
+    public Pipeline Kind { get; }
+    NativeProcessor? detail;
+    public string? DetailDevice => detail?.Actual;
+
+    // Only during construction, before ownership is transferred to a lane.
+    // A safe-handle reference to this object also pins its child lifetime.
+    internal void Attach(NativeProcessor child)
+    {
+        if ((Kind, child.Kind) is not ((Pipeline.Face,Pipeline.Tongue) or (Pipeline.Palm,Pipeline.Hand)) ||
+            detail!=null || child.IsInvalid || child.IsClosed || IsClosed)
+            throw new InvalidOperationException("跟踪模型组合不正确");
+        detail=child;
+    }
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     static extern uint yz_abi();
@@ -81,7 +116,9 @@ public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProces
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     static extern uint yz_motion_bytes();
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
-    static extern int yz_run_motion(NativeProcessor engine, byte[] bgra, uint bytes, int width, int height, int stride,
+    static extern uint yz_live_bytes();
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    static extern int yz_run_live(NativeProcessor engine, IntPtr child, byte[] bgra, uint bytes, int width, int height, int stride,
         out Observation result, uint size, [Out] byte[] message, uint capacity);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     static extern void yz_destroy(IntPtr engine);
@@ -89,7 +126,12 @@ public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProces
     static string Decode(byte[] bytes) => Encoding.UTF8.GetString(bytes.AsSpan(0, Array.IndexOf(bytes, (byte)0)));
     static void CheckAbi()
     {
-        if (yz_abi() != Abi || yz_sample_bytes()!=152 || yz_motion_bytes()!=200 || Marshal.SizeOf<Observation>() != 200 ||
+        if (yz_abi() != Abi || yz_sample_bytes()!=152 || yz_motion_bytes()!=200 || yz_live_bytes()!=1256 ||
+            Unsafe.SizeOf<Observation>()!=1256 || Marshal.SizeOf<Observation>() !=1256 ||
+            Marshal.SizeOf<Points21>()!=252 || Marshal.SizeOf<HandInput>()!=512 ||
+            Marshal.OffsetOf<Observation>(nameof(Observation.FirstHand)).ToInt32()!=232 ||
+            Marshal.OffsetOf<Observation>(nameof(Observation.SecondHand)).ToInt32()!=744 ||
+            Marshal.OffsetOf<Observation>(nameof(Observation.Tongue)).ToInt32()!=200 ||
             Marshal.OffsetOf<Observation>(nameof(Observation.Geometry)).ToInt32()!=152 ||
             Marshal.OffsetOf<Observation>(nameof(Observation.Lips)).ToInt32() != 120 ||
             Marshal.OffsetOf<Observation>(nameof(Observation.Nose)).ToInt32() != 36)
@@ -106,6 +148,7 @@ public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProces
     public NativeProcessor(Pipeline kind, Backend backend, string path) : base(true)
     {
         CheckAbi();
+        Kind=kind;
         if (yz_create(Abi, kind, backend.ToString(), Path.GetFullPath(path), out var ptr, message, Capacity) != 0)
             throw new InvalidOperationException(Decode(message));
         SetHandle(ptr);
@@ -114,7 +157,7 @@ public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProces
 
     public Observation Infer(VideoFrame frame)
     {
-        if (yz_run_motion(this, frame.Bytes, (uint)frame.ByteCount, frame.Width, frame.Height, frame.Stride,
+        if (yz_run_live(this, detail?.DangerousGetHandle()??IntPtr.Zero, frame.Bytes, (uint)frame.ByteCount, frame.Width, frame.Height, frame.Stride,
             out var output, (uint)Marshal.SizeOf<Observation>(), message, Capacity) != 0)
             throw new InvalidOperationException(Decode(message));
         return output;
@@ -122,6 +165,7 @@ public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProces
 
     protected override bool ReleaseHandle()
     {
+        detail?.Dispose();
         yz_destroy(handle);
         return true;
     }
