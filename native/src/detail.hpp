@@ -131,13 +131,24 @@ inline yz_tongue visible_projection(const std::array<V3,478>& p,yz_tongue t) {
     // Suppress only when these two tests agree that the gap is small.
     const auto distance=[](V3 d) { return std::hypot(d.x,d.y,d.z); };
     const float gap=std::max({distance(p[14]-p[13]),distance(p[317]-p[312]),distance(p[87]-p[82])});
-    if(!std::isfinite(gap) || (std::max({centre,left,right})<.035f*span && gap<.055f*span)) return {};
+    const float opening=std::max({centre,left,right});
+    const float length=std::hypot(t.tip_x-t.root_x,t.tip_y-t.root_y);
+    if(!std::isfinite(gap+length)) return {};
+    if(opening<.035f*span && gap<.055f*span) {
+        // A clearly protruding blade may overlap the lower lip in the
+        // face mesh. Reject an apparent seal, but in the near-closed
+        // transition retain a resolved tip with a stricter visual test.
+        // Divide odds by a factor from 1 to 3. This cannot create or
+        // strengthen a prediction, or supply its amplitude or direction.
+        if(opening<.01f*span || length<.14f*span || t.extension<.38f) return {};
+        const float penalty=1.f+2.f*unit((.035f-opening/span)/.025f);
+        t.score=t.score/(t.score+penalty*(1.f-t.score));
+    }
     // With a clear aperture, a prediction deep inside the oral cavity may
     // be tongue behind the teeth during speech. Require only a small,
     // conservative central region. Keep a tip at either lip or corner.
     // A blade spanning much of the mouth can cross the centre while
     // moving from one edge to the other. Never erase that trajectory.
-    const float length=std::hypot(t.tip_x-t.root_x,t.tip_y-t.root_y);
     if(length<.12f*span && centre>.30f*span && std::min(left,right)>.12f*span) {
         const auto delta=V3{t.tip_x,t.tip_y,0}-(p[13]+p[14])*.5f;
         const float u=(delta.x*dx+delta.y*dy)/(.23f*span);
