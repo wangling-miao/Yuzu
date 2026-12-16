@@ -10,20 +10,11 @@ internal static class WristReplay
     public static async Task Run(string models,int seconds,Backend device)
     {
         if(seconds is <12 or >3600 || seconds%12!=0) throw new ArgumentOutOfRangeException(nameof(seconds));
-        var cfg=new Preferences { Mode=TrackingMode.Wrist,Face=device,Pose=device };
-        var paths=new Installed(models,Path.Combine(models,ModelStore.PoseName),Path.Combine(models,ModelStore.Palm.Files.Keys.Single()));
-        var lanes=new List<InferenceLane>();
+        await using var replay=await ReplayLanes.Start(models,TrackingMode.Wrist,device);
+        var lanes=replay.Running;
         var program=new List<VideoFrame>();
         try
         {
-            foreach(var kind in Enum.GetValues<Pipeline>())
-            {
-                var backend=kind==Pipeline.Palm?Backend.CPU:device;
-                int rate=kind==Pipeline.Face?cfg.FaceRate:kind==Pipeline.Pose?cfg.PoseRate:CaptureSession.PalmRate(cfg);
-                var lane=new InferenceLane(new NativeProcessor(kind,backend,paths.PathFor(kind)),rate);
-                lanes.Add(lane);
-                Console.WriteLine($"{kind} requested={backend} actual={lane.State.Actual} target={rate}Hz");
-            }
             // A phase lasts 1.5 s. Move over the first 0.6 s then hold.
             (int x,int y,int hands,float scale)[] goals=[
                 (140,178,0,1),(140,178,1,1),(120,258,1,1),(10,275,1,1),
@@ -76,7 +67,7 @@ internal static class WristReplay
                 var face=lanes[0].Latest;
                 var body=lanes[1].Latest;
                 if(phase==0 && zero==null) zero=cal.Add(face,body,now);
-                var rig=filter.At(now,face,body,zero??new(),false,cfg.Mode,lanes[2].Latest);
+                var rig=filter.At(now,face,body,zero??new(),false,TrackingMode.Wrist,lanes[2].Latest);
                 var a=rig.Right.Target;
                 var b=rig.Left.Target;
                 bool single=a.Weight>.77f && b.Weight<.06f;
@@ -115,7 +106,6 @@ internal static class WristReplay
         }
         finally
         {
-            await Task.WhenAll(lanes.Select(l=>l.DisposeAsync().AsTask()));
             foreach(var image in program) image.Dispose();
         }
     }

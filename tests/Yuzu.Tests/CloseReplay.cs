@@ -17,8 +17,8 @@ internal static class CloseReplay
         using var other = Synthetic.Draw(height: 342, nearHands: 2, palmOffset: 95);
         using var missing = new VideoFrame(640, 342, 0);
         missing.Bytes.AsSpan().Fill(152);
-        var file = new Installed(models, Path.Combine(models, ModelStore.PoseName), Path.Combine(models, ModelStore.Palm.Files.Keys.Single()));
-        var lanes = new[]{Pipeline.Face,Pipeline.Pose,Pipeline.Palm}.Select(p => new InferenceLane(new NativeProcessor(p, Backend.CPU, file.PathFor(p)), p == Pipeline.Face ? 30 : 15)).ToArray();
+        await using var replay=await ReplayLanes.Start(models,TrackingMode.Raise,Backend.CPU);
+        var lanes=replay.Running;
         var results = lanes.Select(_ => new List<double>()).ToArray();
         var endToEnd = lanes.Select(_ => new List<long>()).ToArray();
         var delays = Enumerable.Range(0, 8).Select(_ => new List<long>()).ToArray();
@@ -78,9 +78,8 @@ internal static class CloseReplay
                 report += 60000;
             }
         }
-        foreach (var lane in lanes) await lane.DisposeAsync();
         int n = 0;
-        foreach (var pipeline in Enum.GetValues<Pipeline>())
+        foreach (var pipeline in ReplayLanes.Groups)
         {
             var t = results[n].Order().ToArray();
             if (t.Length == 0) throw new InvalidOperationException("No completed frames: " + pipeline);
