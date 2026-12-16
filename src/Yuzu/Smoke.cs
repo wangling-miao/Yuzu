@@ -325,21 +325,39 @@ public partial class App
         string imported=Path.Combine(runtime.DataPath,"外部 演示.glb");
         File.Copy(Runtime.Bundled("Orbit"),imported);
         AvatarCheck.Frame? mintBase=null,orbitBase=null;
+        var compared=new HashSet<int>();
+        AvatarCheck.Frame? tongueMint=null,tongueOrbit=null,palmMint=null,palmOrbit=null;
         void InspectPose(int index,AvatarCheck.Frame mint,AvatarCheck.Frame orbit)
         {
             if(index==0) { mintBase=mint;orbitBase=orbit; }
             int first=mintBase!.Changed(mint),second=orbitBase!.Changed(orbit);
-            Mark($"offline pose {index}, changed pixels Mint={first}/{mintBase.Solid} Orbit={second}/{orbitBase.Solid}");
-            Check(mint.Solid>1000 && orbit.Solid>1000 && mint.Colorful>500 && orbit.Colorful>500,
-                "blank character comparison");
+            if(compared.Add(index) && index is 0 or 1 or 2 or 3)
+            {
+                Evidence(mint,"check-Mint-"+index);
+                Evidence(orbit,"check-Orbit-"+index);
+            }
+            if(index==9) { tongueMint=mint;tongueOrbit=orbit; }
+            if(index==14) { palmMint=mint;palmOrbit=orbit; }
+            var note=$"offline pose {index}, changed pixels Mint={first}/{mintBase.Solid} ({mint.Detail}) Orbit={second}/{orbitBase.Solid} ({orbit.Detail})";
+            bool ok=mint.Solid>1000 && orbit.Solid>1000 && mint.Colorful>500 && orbit.Colorful>500 &&
+                mint.ZeroAlphaRgb==0 && orbit.ZeroAlphaRgb==0;
             if(index is >=1 and <=3)
-                Check(first>8 && second>8 && first<mintBase.Solid*.2 && second<orbitBase.Solid*.2,
-                    "blink must affect the eyes without changing the entire surface");
+                ok&=first>8 && second>8 && first<mintBase.Solid*.2 && second<orbitBase.Solid*.2;
+            if(index is >=10 and <=13)
+                ok&=tongueMint!.Changed(mint)>3 && tongueOrbit!.Changed(orbit)>3;
+            if(index is >=15 and <=17)
+                ok&=palmMint!.Changed(mint)>40 && palmOrbit!.Changed(orbit)>40;
+            if(ok) Mark(note);
+            else
+            {
+                File.AppendAllText(Path.Combine(output,"smoke.txt"),"FAIL "+note+"\n");
+                depthFailures.Add(note);
+            }
         }
         var (compare,action)=AvatarCheck.Compare(imported,InspectPose);
         compare.Show();
         await Until(()=>compare.IsLoaded && compare.IsVisible,"offline role comparison");
-        foreach(int move in new[]{0,1,2,3,4,5,6,7})
+        foreach(int move in Enumerable.Range(0,18))
         {
             action.SelectedIndex=move;
             await Task.Delay(70);
@@ -349,7 +367,8 @@ public partial class App
         foreach(int index in new[]{0,3,4,5,7,6,2,1}) action.SelectedIndex=index;
         compare.Close();
         Check(runtime.Session==null && opens==0,"offline comparison must leave the camera closed");
-        Mark("offline comparison dialog, two characters, all eight poses, no camera");
+        Check(compared.Count==18,"missing offline character poses");
+        Mark("offline comparison dialog, two characters, all 18 poses, no camera");
         w.PickAvatar=()=>imported;
         Press(w.ChooseAvatar);
         Check(w.StageCaption.Text=="外部 演示" && w.CharacterBox.SelectedIndex==2 && w.CharacterDetail.Text.Contains("圆唇"),
@@ -863,7 +882,7 @@ public partial class App
         Check(wizard==null && opens==before+1 && activeCamera=="two" && runtime.Session?.BothReady==true,"explicit camera opt-in ignored");
         Mark("opt-in restart opened only the selected synthetic device");
         Mark("settings restart through standard startup, wizard skipped, opt-out respected");
-        Check(depthFailures.Count==0,"WPF depth regression: "+string.Join(" | ",depthFailures));
+        Check(depthFailures.Count==0,"WPF pixel regression: "+string.Join(" | ",depthFailures));
         leave.PerformClick();
         await Until(()=>releases==opens,"quit release");
     }

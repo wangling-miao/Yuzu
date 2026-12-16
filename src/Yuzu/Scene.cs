@@ -13,7 +13,8 @@ internal sealed class Scene : Viewport3D
     readonly OrthographicCamera lens = new(new Point3D(0,0,12),new Vector3D(0,0,-1),new Vector3D(0,1,0),5);
     readonly ModelVisual3D actor = new();
     ICharacter? character;
-    public Scene()
+    public Scene():this(false) { }
+    internal Scene(bool squareSnapshot)
     {
         Camera=lens;
         ClipToBounds=true;
@@ -27,7 +28,10 @@ internal sealed class Scene : Viewport3D
         lights.Freeze();
         Children.Add(new ModelVisual3D {Content=lights});
         Children.Add(actor);
-        SizeChanged+=(_,_)=>lens.Width=Math.Max(4.55,3.86*ActualWidth/Math.Max(1,ActualHeight));
+        // An unattached square snapshot can be rendered inside a live WPF
+        // selection event. Never depend on delivery of a later SizeChanged.
+        if(squareSnapshot) lens.Width=4.55;
+        else SizeChanged+=(_,_)=>lens.Width=Math.Max(4.55,3.86*ActualWidth/Math.Max(1,ActualHeight));
     }
     public void Replace(ICharacter item)
     {

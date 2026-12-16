@@ -73,7 +73,7 @@ internal sealed class AvatarCheck
         // WPF's synchronous bitmap channel is independent of the live
         // window compositor. Never mutate or reuse a mesh submitted to
         // that channel. Only CPU-side glTF data persists across poses.
-        var scene=new Scene();
+        var scene=new Scene(squareSnapshot:true);
         var character=new ModelView(avatar);
         if(legacy)
         {
@@ -128,7 +128,7 @@ internal sealed class AvatarCheck
             var paint=new DiffuseMaterial(brush) { AmbientColor=Colors.White, Color=Colors.Black };
             return new(shape,paint) { BackMaterial=paint };
         }
-        var scene=new Scene();
+        var scene=new Scene(squareSnapshot:true);
         var face=Card(1.45,0,Brushes.Blue);
         var hand=Card(.57,forward?.55:-.55,Brushes.Red);
         var group=new Model3DGroup();
@@ -181,7 +181,11 @@ internal sealed class AvatarCheck
         var reference=mint.Render(Rig.Neutral);
         var rest=selected.Render(Rig.Neutral);
         var cache=new Dictionary<int,(Frame,Frame)> { [0]=(reference,rest) };
-        var options=new ComboBox { ItemsSource=new[] {"自然睁眼","角色左眼闭合","角色右眼闭合","双眼闭合","抬起角色左手","低头并闭眼","手掌移到脸前","手掌托住下巴"},
+        var recent=new Queue<int>();
+        var options=new ComboBox { ItemsSource=new[] {
+                "自然睁眼","角色左眼闭合","角色右眼闭合","双眼闭合","抬起角色左手","低头并闭眼","手掌移到脸前","手掌托住下巴",
+                "轻轻张嘴","伸舌","舌尖向角色左侧","舌尖向角色右侧","舌尖向上","舌尖向下","摊开手掌","翻向手背","握拳","伸出食指"
+            },
             SelectedIndex=0,Margin=new Thickness(0,12,0,5),MinWidth=195,HorizontalAlignment=HorizontalAlignment.Left };
         var images=new[]{new Image(),new Image()};
         var labels=new[]{new TextBlock(),new TextBlock()};
@@ -201,21 +205,35 @@ internal sealed class AvatarCheck
                 5=>Rig.Neutral with { Pitch=17,RightEye=1,LeftEye=1 },
                 6=>DemoMotion.Hand(.025f,.46f,1),
                 7=>DemoMotion.Hand(.06f,-.37f,.48f,1),
+                8=>Rig.Neutral with { Jaw=.14f },
+                9=>Rig.Neutral with { Jaw=.34f,Tongue=new(.94f,0,0) },
+                10=>Rig.Neutral with { Jaw=.34f,Tongue=new(.94f,.72f,0) },
+                11=>Rig.Neutral with { Jaw=.34f,Tongue=new(.94f,-.72f,0) },
+                12=>Rig.Neutral with { Jaw=.34f,Tongue=new(.94f,0,.72f) },
+                13=>Rig.Neutral with { Jaw=.34f,Tongue=new(.94f,0,-.72f) },
+                14=>DemoMotion.At(13.65f),
+                15=>DemoMotion.At(15),
+                16=>DemoMotion.At(16.7f),
+                17=>DemoMotion.At(18),
                 _=>Rig.Neutral
             };
             int pose=options.SelectedIndex;
             if(pose<0) return;
             if(!cache.TryGetValue(pose,out var frames))
+            {
                 cache[pose]=frames=(mint.Render(rig),selected.Render(rig));
+                recent.Enqueue(pose);
+                if(recent.Count>7) cache.Remove(recent.Dequeue());
+            }
             var (test,sample)=frames;
             inspect?.Invoke(pose,test,sample);
             images[0].Source=test.Bitmap; images[1].Source=sample.Bitmap;
-            labels[0].Text=$"Mint\n{test.Summary}\n变化 {reference.Changed(test):N0} 像素";
-            labels[1].Text=$"{Path.GetFileName(path)}\n{sample.Summary}\n变化 {rest.Changed(sample):N0} 像素";
+            labels[0].Text=$"Mint\n{test.Summary}";
+            labels[1].Text=$"{Path.GetFileName(path)}\n{sample.Summary}";
         }
         options.SelectionChanged+=(_,_)=>Paint();
         root.Children.Add(new TextBlock { Text="对比角色",FontSize=23,FontWeight=FontWeights.SemiBold });
-        root.Children.Add(new TextBlock { Text="闭眼动作使用完整幅度。你可以对比颜色、眼皮和手臂的位置。",TextWrapping=TextWrapping.Wrap });
+        root.Children.Add(new TextBlock { Text="选择动作，对比两个角色的表现。舌头和手指动作需要角色有相应的表情和骨骼。",TextWrapping=TextWrapping.Wrap });
         root.Children.Add(options); root.Children.Add(compare); root.Children.Add(grid);
         var scroll=new ScrollViewer { Content=root,VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
         scroll.SetResourceReference(Control.BackgroundProperty,"SolidBackgroundFillColorBaseBrush");
