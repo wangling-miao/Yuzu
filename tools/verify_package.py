@@ -19,7 +19,7 @@ REQUIRED = {
     "openvino_intel_cpu_plugin.dll", "openvino_intel_npu_plugin.dll",
     "openvino_tensorflow_lite_frontend.dll", "openvino_onnx_frontend.dll",
     "vcruntime140.dll", "msvcp140.dll", "tbb12.dll", "README.md", "THIRD_PARTY.md",
-    "docs/TONGUE.md", "docs/AVATAR.md", "docs/VERIFICATION.md", "docs/EXAMPLES.md", "docs/CC0-1.0.txt",
+    "docs/BUILD.md", "docs/TONGUE.md", "docs/AVATAR.md", "docs/VERIFICATION.md", "docs/EXAMPLES.md", "docs/CC0-1.0.txt",
     "LICENSE", "NOTICE", "SOURCE.txt", "docs/START.md", "docs/CsWinRT-MIT.txt", "docs/WINDOWS-RUNTIME.md",
     "docs/ONNX-Runtime-MIT.txt", "Microsoft.Windows.SDK.NET.dll", "WinRT.Runtime.dll", "docs/Apache-2.0.txt", "docs/OpenVINO/LICENSE", "docs/NSIS.txt",
 }
@@ -114,7 +114,12 @@ def verify(path, expected=None):
                   f"https://github.com/wangling-miao/Yuzu/archive/{revision}.zip" in info, "source archive")
         if os.environ.get("GITHUB_ACTIONS") == "true":
             check(revision == os.environ["GITHUB_SHA"], "different source commit")
-        check(b"docs/AVATAR.md" in archive.read("README.md") and b"AGPL-3.0" in archive.read("README.md"), "offline instructions")
+        guide = archive.read("README.md").decode("utf-8")
+        check("docs/AVATAR.md" in guide and "docs/TONGUE.md" in guide and "AGPL-3.0" in guide,
+              "offline instructions")
+        for link in re.findall(r"\]\(([^)]+)\)", guide):
+            if not link.startswith("https://"):
+                check(link.partition("#")[0] in names, f"missing offline guide target {link}")
         check(not any(n.endswith(".pdb") for n in names), "unexpected debug symbols")
         check(manifest["docs/CC0-1.0.txt"] == CC0, "missing or damaged CC0")
         check(manifest["docs/NSIS.txt"] == "388357c1215ff403c5ebde3a5ecd273e68f8b79a579996775245d1ee65442aba",

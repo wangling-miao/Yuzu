@@ -97,7 +97,11 @@ Copy-Item "$test/amd" "$stage/models/amd" -Recurse
 Copy-Item LICENSE,NOTICE,THIRD_PARTY.md $stage
 Copy-Item 'docs/*.md','docs/*.txt' "$stage/docs"
 # Package the offline guide. Repository screenshots stay on GitHub.
-(Get-Content 'docs/START.md' -Raw -Encoding utf8).Replace('(../','(').Replace('(AVATAR.md)','(docs/AVATAR.md)').Replace('(EXAMPLES.md)','(docs/EXAMPLES.md)').Replace('(WINDOWS-RUNTIME.md)','(docs/WINDOWS-RUNTIME.md)') | Set-Content -NoNewline -Encoding utf8NoBOM "$stage/README.md"
+$guide = (Get-Content 'docs/START.md' -Raw -Encoding utf8).Replace('(../','(')
+foreach ($doc in 'AVATAR','EXAMPLES','WINDOWS-RUNTIME','TONGUE','BUILD') {
+    $guide = $guide.Replace("($doc.md","(docs/$doc.md")
+}
+$guide | Set-Content -NoNewline -Encoding utf8NoBOM "$stage/README.md"
 $source = if ($env:GITHUB_ACTIONS -eq 'true' -and $env:GITHUB_SHA -match '^[0-9a-f]{40}$') { $env:GITHUB_SHA } else { 'local' }
 $origin='https://github.com/wangling-miao/Yuzu'
 $sourceInfo=@("Yuzu $version","Revision $source")

@@ -6,6 +6,8 @@ Yuzu 本身使用 [AGPL-3.0-only](LICENSE)。应用、测试、原生推理代�
 
 构建时从 [ONNX Runtime v1.26.0](https://github.com/microsoft/onnxruntime/tree/v1.26.0/include/onnxruntime/core/session) 获取五个经 SHA-256 校验的接口头文件。Copyright (c) Microsoft Corporation，见 [MIT 许可](docs/ONNX-Runtime-MIT.txt)。Windows ML 运行库、AMD 执行提供程序和系统驱动均不随应用分发。
 
+可选的 [Microsoft.Windows.AI.MachineLearning 2.5.96](https://www.nuget.org/packages/Microsoft.Windows.AI.MachineLearning/2.5.96) 由使用者按需从微软 NuGet 获取。下载前请阅读[微软许可](https://www.nuget.org/packages/Microsoft.Windows.AI.MachineLearning/2.5.96/License)与 [Windows ML 第三方声明及 AMD 条款](https://learn.microsoft.com/windows/ai/new-windows-ml/third-party-notices)。校验包长度 52,171,134 字节、SHA-256 `35d6e84feb4142e8cecaf36704fa3ab0fc8251d892850fb80e8341f7d09653a3` 和所需文件摘要。微软许可和声明与可选组件存放在同一缓存目录。Vitis AI 执行提供程序由 Windows ML 目录服务提供，可能另需网络流量及系统诊断信息。Yuzu 不从第三方镜像获取驱动或组件。
+
 ## 面部模型与索引
 
 从 Google 的 [Face Landmarker float16/1](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) 只取以下三个未修改的模型。模型卡列出 Apache License 2.0。包内不分发几何元数据或整个 task 包。
