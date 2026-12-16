@@ -41,9 +41,9 @@ $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.e
 $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json | ConvertFrom-Json
 if (!$installation) { throw 'Visual Studio x64 C++ build tools are required' }
 $vs = $installation.installationPath
-$generator = switch ([int]$installation.catalog.productLineVersion) {
-    2022 { 'Visual Studio 17 2022' }
-    2026 { 'Visual Studio 18 2026' }
+$generator = switch (([version]$installation.installationVersion).Major) {
+    17 { 'Visual Studio 17 2022' }
+    18 { 'Visual Studio 18 2026' }
     default { throw "Unsupported Visual Studio version $($installation.installationVersion)" }
 }
 Write-Host "MSVC generator: $generator"
