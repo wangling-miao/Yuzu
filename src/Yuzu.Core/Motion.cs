@@ -3,10 +3,10 @@ namespace Yuzu.Core;
 // The rig lives in screen space: arms are named by the viewer's side. Upper
 // and lower angles are absolute degrees from down, with positive angles right.
 // The renderer turns these into local elbow and shoulder rotations.
-public readonly record struct Arm(float Lift, float Upper, float Lower, float Reach, WristTarget Target=default)
+public readonly record struct Arm(float Lift, float Upper, float Lower, float Reach, WristTarget Target=default, HandPose Hand=default)
 {
     public static Arm Rest(int side) => new(0, side*12, side*6, 0);
-    public Arm Reflect() => this with { Upper = -Upper, Lower = -Lower, Target=Target.Reflect() };
+    public Arm Reflect() => this with { Upper = -Upper, Lower = -Lower, Target=Target.Reflect(), Hand=Hand.Reflect() };
 }
 
 // Unlike the screen-space arms, the asymmetric shapes here use the avatar's
@@ -218,6 +218,7 @@ public sealed class Smoother
             left=new(); right=new();
             closeL=closeR=acceptedBody=acceptedAt=-1;
             body=palms=null;
+            current=current with {Left=current.Left with {Hand=default},Right=current.Right with {Hand=default}};
         }
         var f=face?.Data??default;
         var p=body?.Data??default;
@@ -243,7 +244,17 @@ public sealed class Smoother
                 Right=goal.Right with { Lift=measured.Right.Lift } };
         }
         goal=head.Resolve(goal,current,now);
-        if(mode==TrackingMode.Raise) goal=raises.Update(goal,now,face,body,palms);
+        if(mode==TrackingMode.Raise)
+        {
+            goal=raises.Update(goal,now,face,body,palms);
+            var follow=wrists.Update(goal,now,face,body,palms,zero,false,false);
+            // This mode deliberately keeps its simple arm lift. A measured
+            // palm can still drive the wrist and fingers on the raised side.
+            goal=goal with {
+                Left=goal.Left with { Hand=RightRaised?follow.Left.Hand:default },
+                Right=goal.Right with { Hand=LeftRaised?follow.Right.Hand:default }
+            };
+        }
         // A faster face stream can overtake a slow but still current pose.
         // Hold only a previously accepted exposure while its nose still
         // matches. Never pair an unseen late packet or bridge an explicit loss.
@@ -283,7 +294,8 @@ public sealed class Smoother
             return MathF.IEEERemainder(F(a,a+delta,speed),360);
         }
         Arm A(Arm a,Arm b) => new(F(a.Lift,b.Lift,110),Angle(a.Upper,b.Upper),
-                                   Angle(a.Lower,b.Lower),F(a.Reach,b.Reach,110),a.Target.Approach(b.Target,dt));
+                                   Angle(a.Lower,b.Lower),F(a.Reach,b.Reach,110),a.Target.Approach(b.Target,dt),
+                                   a.Hand.Approach(b.Hand,dt));
         float Head(float a,float b)=>head.Move(a,b,dt);
         float tau=f.Seen?44:86;
         var p0=current.Lips; var p1=goal.Lips;

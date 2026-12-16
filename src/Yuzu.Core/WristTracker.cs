@@ -38,7 +38,7 @@ public readonly record struct WristTarget(Vector2 Position,Vector2 Axis,float Fo
 // hand identifier. Gesture presets deliberately live in a different tracker.
 internal sealed class WristTracker
 {
-    readonly record struct Candidate(Joint Wrist,PalmShape Shape,long Stamp,int Label=0)
+    readonly record struct Candidate(Joint Wrist,PalmShape Shape,long Stamp,int Label=0,float Side=0)
     {
         public bool Valid=>Wrist.Visible;
         public Vector2 XY=>new(Wrist.X,Wrist.Y);
@@ -51,6 +51,14 @@ internal sealed class WristTracker
         public float Size;
         public int Hits;
         public WristTarget Target;
+        public HandPose Fingers;
+        public long DetailAt=-1;
+        public void Forget()
+        {
+            Hits=0;
+            Fingers=default;
+            DetailAt=-1;
+        }
         public bool Known(long now)=>Hits>0 && now-SeenAt<=485;
         public bool Following(long now)=>Hits>=2 && now-SeenAt<=215;
         public bool FromPalm=>Size>0;
@@ -65,7 +73,8 @@ internal sealed class WristTracker
             {
                 if(!canStart || c.Wrist.Score<.70f) return 99;
                 // Never guess ownership from a lone hand arriving at the nose.
-                if(c.Label==0 && (sign*relative.X<.235f || relative.Y< -1.07f)) return 99;
+                if(c.Label==0 && (relative.Y< -1.07f || c.Side*sign<-.70f ||
+                    sign*relative.X<.235f && c.Side*sign<.79f)) return 99;
                 return 1.16f+.16f*Math.Abs(relative.X-sign*.78f)-.14f*c.Wrist.Score;
             }
             float gap=Math.Clamp(c.Stamp-Stamp,1,335);
@@ -73,13 +82,16 @@ internal sealed class WristTracker
             float distance=Vector2.Distance(c.XY,predict)/a.Width;
             if(distance>Math.Min(1.24f,.375f+.0037f*gap)) return 99;
             float sizeChange=Size>0 && c.Shape.Size>0?Math.Abs(c.Shape.Size-Size)/a.Width:0;
-            return distance+.29f*sizeChange+.09f*(1-c.Wrist.Score);
+            // Handedness is a tie-breaker during crossings. A single
+            // uncertain label cannot swap two established trajectories.
+            return distance+.29f*sizeChange+.09f*(1-c.Wrist.Score)+.16f*Math.Max(0,-sign*c.Side);
         }
 
         public void Accept(Candidate c,Anchor a,long now,Observation body,bool measuredArm)
         {
             if(c.Stamp<=Stamp) return;
             bool continuous=Known(now);
+            if(!continuous) Forget();
             Vector2 speed=continuous?(c.XY-Point)/Math.Max(20,c.Stamp-Stamp):Vector2.Zero;
             float max=a.Width*.0048f;
             if(speed.Length()>max) speed=Vector2.Normalize(speed)*max;
@@ -146,7 +158,7 @@ internal sealed class WristTracker
 
     readonly Track left=new(1),right=new(-1);
     Anchor anchor;
-    long anchorStamp=-1,faceAt=-1,palmStamp=-1,bodyStamp=-1;
+    long anchorStamp=-1,faceAt=-1,palmStamp=-1,bodyStamp=-1,detailStamp=-1;
     Joint lastShoulderL,lastShoulderR;
     public bool LeftActive { get; private set; }
     public bool RightActive { get; private set; }
@@ -213,15 +225,30 @@ internal sealed class WristTracker
         {
             palmStamp=palms.Time;
             var h=palms.Data;
-            Candidate Palm(Joint j,PalmShape shape)
+            Candidate Palm(Joint j,PalmShape shape,in HandInput hand)
             {
                 if(!h.Seen || !palms.Contains(j,.625f)) return default;
                 if(!palms.Contains(shape.Middle)) shape=shape with { Middle=default };
                 if(!float.IsFinite(shape.Size) || shape.Size<0) shape=default;
-                return new(j,shape,palms.Time);
+                float side=0;
+                if(hand.Score>=.72f && hand.SubjectLeft is >=0 and <=1)
+                {
+                    var wp=hand.Image[0];
+                    var mp=hand.Image[9];
+                    var exact=new Joint(wp.X,wp.Y,hand.Score);
+                    var mid=new Joint(mp.X,mp.Y,hand.Score);
+                    if(palms.Contains(exact) && palms.Contains(mid) &&
+                       exact.Distance(j)<.38f*anchor.Width && exact.Distance(mid)>.06f*anchor.Width)
+                    {
+                        j=exact;
+                        shape=shape with { Middle=mid };
+                        side=(hand.SubjectLeft*2-1)*hand.Score;
+                    }
+                }
+                return new(j,shape,palms.Time,Side:side);
             }
-            var first=Palm(h.WristL,h.Geometry.First);
-            var second=Palm(h.WristR,h.Geometry.Second);
+            var first=Palm(h.WristL,h.Geometry.First,h.FirstHand);
+            var second=Palm(h.WristR,h.Geometry.Second,h.SecondHand);
             bool pair=first.Valid && second.Valid && first.Wrist.Distance(second.Wrist)>.22f*anchor.Width;
             if(!pair && first.Valid) second=default;
             float Cost(Track t,Track other,Candidate c)=>t.Cost(c,anchor,now,canStart && (pair || !other.Known(now)));
@@ -268,6 +295,12 @@ internal sealed class WristTracker
             Pose(left,right,p.WristL,p.ElbowL);
             Pose(right,left,p.WristR,p.ElbowR);
         }
+        if(palms!=null && palms.Time>detailStamp && palms.Data.Seen &&
+           (covering || Math.Abs(palms.Time-anchorStamp)<=(canStart?300:550)))
+        {
+            detailStamp=palms.Time;
+            AssociateDetails(palms,now);
+        }
         LeftActive=left.Following(now);
         RightActive=right.Following(now);
         Arm Drive(Arm arm,Track t,bool active)
@@ -282,14 +315,60 @@ internal sealed class WristTracker
                 float close=Ramp(1.12f,.47f,Math.Abs(q.X))*Ramp(-1.14f,-.52f,q.Y);
                 target=target with { Weight=target.Weight*(.22f+.78f*close) };
             }
-            return arm with { Target=target };
+            var fingers=t.DetailAt>=0 && now-t.DetailAt<=128?t.Fingers:default;
+            if(fingers.Weight>0 && target.Axis==default)
+            {
+                var axis=new Vector2(fingers.Axis.X,fingers.Axis.Y);
+                if(axis.LengthSquared()>.08f) target=target with { Axis=Vector2.Normalize(axis) };
+            }
+            return arm with { Target=target,Hand=fingers };
         }
         return goal with { Right=Drive(goal.Right,left,LeftActive),Left=Drive(goal.Left,right,RightActive) };
     }
 
+    void AssociateDetails(Sample palms,long now)
+    {
+        var packet=palms.Data;
+        float Cost(Track t,in HandInput h)
+        {
+            if(h.Score<.65f || !t.Following(now) || Math.Abs(t.Stamp-palms.Time)>240) return 9;
+            var p=h.Image[0];
+            if(!palms.Contains(new(p.X,p.Y,h.Score))) return 9;
+            float side=(h.SubjectLeft*2-1)*t.Sign;
+            if(!(side>=-.8f && side<=1)) return 9;
+            var predicted=t.Point+t.Velocity*Math.Clamp(palms.Time-t.Stamp,-90,90);
+            float distance=Vector2.Distance(predicted,new(p.X,p.Y))/anchor.Width;
+            return distance<=.43f?distance+.075f*(1-side):9;
+        }
+        void Take(Track t,in HandInput hand,float cost)
+        {
+            if(!(cost<1)) return;
+            var decoded=HandMotion.Decode(hand,t.Sign>0);
+            if(decoded.Weight<=0) return;
+            if(now-t.DetailAt<120 && t.Fingers.Weight>0 &&
+                Math.Abs(Quaternion.Dot(t.Fingers.Orientation,decoded.Orientation))<.34f) return;
+            t.DetailAt=now;
+            t.Fingers=decoded;
+        }
+        float a=Cost(left,packet.FirstHand),b=Cost(left,packet.SecondHand);
+        float c=Cost(right,packet.FirstHand),d=Cost(right,packet.SecondHand);
+        float direct=Math.Min(a,1)+Math.Min(d,1),reverse=Math.Min(b,1)+Math.Min(c,1);
+        if(Math.Abs(direct-reverse)<.045f) return;
+        if(direct<reverse)
+        {
+            Take(left,packet.FirstHand,a);
+            Take(right,packet.SecondHand,d);
+        }
+        else
+        {
+            Take(left,packet.SecondHand,b);
+            Take(right,packet.FirstHand,c);
+        }
+    }
+
     Rig Clear(Rig goal)
     {
-        left.Hits=right.Hits=0;
+        left.Forget(); right.Forget();
         LeftActive=RightActive=false;
         lastShoulderL=lastShoulderR=default;
         anchor=default;
