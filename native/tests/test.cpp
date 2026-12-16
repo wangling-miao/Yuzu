@@ -49,6 +49,15 @@ static void detail_contract() {
     auto a=tongue_prediction(v,crop);
     REQUIRE(a.score>.99f && near(a.extension,.35f) && near(a.horizontal,.5f) && near(a.vertical,.32f));
     REQUIRE(a.tip_x>a.root_x && a.tip_y<a.root_y);
+    auto reversed=reflect_prediction(v,crop);
+    REQUIRE(near(reversed.horizontal,-a.horizontal) && near(reversed.vertical,a.vertical));
+    REQUIRE(near(reversed.tip_x+ a.tip_x,crop.cx*2) && near(reversed.tip_y,a.tip_y));
+    Square rotated{30,90,80,0,1};
+    auto side=reflect_prediction(v,rotated);
+    REQUIRE(side.tip_x>side.root_x && side.tip_y<side.root_y);
+    auto both=consistent(a,reversed);
+    REQUIRE(near(both.horizontal,0) && near(both.score,a.score) && near(both.extension,a.extension));
+    REQUIRE(!consistent(a,{}).score);
     v[8]=.88f;
     auto b=tongue_prediction(v,crop);
     REQUIRE(near(b.score,a.score) && b.extension>a.extension);
@@ -60,6 +69,11 @@ static void detail_contract() {
     REQUIRE(!mouth_input(frame,Square::fit(frame),normalized.data()));
     for(size_t i=0;i<data.size();i+=8) data[i+2]=230;
     REQUIRE(mouth_input(frame,Square::fit(frame),normalized.data()));
+    auto copy=normalized;
+    mirror_input(copy.data());
+    REQUIRE(near(copy[0],normalized[63]) && near(copy[64*64],normalized[64*64+63]));
+    mirror_input(copy.data());
+    REQUIRE(copy==normalized);
     REQUIRE(!mouth_input(frame,Square{9,9,88},normalized.data()));
     // Same mean and similar contrast. A dim spatial structure may go to
     // the model, whereas a high-frequency pattern should not be amplified.

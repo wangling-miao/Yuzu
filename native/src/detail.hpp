@@ -111,6 +111,33 @@ inline yz_tongue tongue_prediction(const float* v,const Square& roi) {
     return {unit(visible/sum),unit(v[8]),v[9]/d,v[10]/d,root.x,root.y,tip.x,tip.y};
 }
 
+inline void mirror_input(float* data) {
+    for(int i=0;i<3*tongue_side;++i) {
+        float* row=data+i*tongue_side;
+        std::reverse(row,row+tongue_side);
+    }
+}
+
+// Test-time reflection of a single exposure. Undo it in crop coordinates
+// before applying roll. Low agreement can suppress, never create, visibility.
+inline yz_tongue reflect_prediction(const float* v,const Square& roi) {
+    std::array<float,16> m{};
+    std::copy_n(v,m.size(),m.data());
+    m[9]=-m[9];
+    m[11]=1-m[11];
+    m[13]=1-m[13];
+    return tongue_prediction(m.data(),roi);
+}
+
+inline yz_tongue consistent(const yz_tongue& a,const yz_tongue& b) {
+    if(std::min(a.score,b.score)<.55f) return {};
+    float confidence=std::sqrt(a.score*b.score);
+    return {confidence,.5f*(a.extension+b.extension),
+            .5f*(a.horizontal+b.horizontal),.5f*(a.vertical+b.vertical),
+            .5f*(a.root_x+b.root_x),.5f*(a.root_y+b.root_y),
+            .5f*(a.tip_x+b.tip_x),.5f*(a.tip_y+b.tip_y)};
+}
+
 // Full model image XY are in the rotated 224px crop, z is relative to wrist.
 // World XYZ are metric estimates in crop axes. Undo only the in-plane
 // rotation for them, without translating or scaling by image size.

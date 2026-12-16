@@ -155,7 +155,11 @@ struct yz_engine {
     yz_tongue tongue(const Frame& f,const Square& roi,yz_diagnostics& d) {
         if(!mouth_input(f,roi,primary.input())) return {};
         detail_infer(d);
-        return tongue_prediction(primary.output(),roi);
+        const auto first=tongue_prediction(primary.output(),roi);
+        if(first.score<.55f) return first;
+        mirror_input(primary.input());
+        detail_infer(d);
+        return consistent(first,reflect_prediction(primary.output(),roi));
     }
     yz_hand hand(const Frame& f,const Square& roi,yz_diagnostics& d) {
         if(roi.side<36) return {};
