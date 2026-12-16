@@ -25,12 +25,17 @@ Separate works and notices
   imported user files or camera recordings are distributed.
 * Face Landmarker input index table adapted from MediaPipe,
   Copyright 2023 The MediaPipe Authors. See native/src/landmarks.hpp.
-  Google MediaPipe face and palm models are distributed unchanged in
-  Windows packages. Apache License 2.0, see docs/Apache-2.0.txt.
-* Ultralytics YOLO11n-Pose is optional. Neither trained YOLO weights nor
-  Ultralytics training code are included. The setup wizard retrieves the
-  original model from Ultralytics with user consent. See THIRD_PARTY.md,
-  src/Yuzu.Core/models.json and the AGPL-3.0 terms in LICENSE.
+  Google MediaPipe face, palm and hand landmark models are included in
+  their original TensorFlow Lite form and as ONNX graphs converted by
+  Yuzu. The conversion fixes tensor shapes and preserves output order.
+  Apache License 2.0, see docs/Apache-2.0.txt and THIRD_PARTY.md.
+* Ultralytics YOLO11n-Pose, YOLO11s-Pose and YOLO11m-Pose are optional.
+  The program can import or download the selected model with the user's
+  consent. YOLO weights and training code are distributed separately by
+  Ultralytics. See THIRD_PARTY.md and the AGPL-3.0 terms in LICENSE.
+* ONNX Runtime API headers, Copyright (c) Microsoft Corporation, MIT.
+  See docs/ONNX-Runtime-MIT.txt. Windows ML, the Vitis AI provider and
+  hardware drivers are not included in the Windows packages.
 * Intel OpenVINO Runtime and oneTBB, Apache License 2.0 and accompanying
   notices. Microsoft .NET and WPF runtimes, MIT and accompanying notices.
   C#/WinRT, Copyright (c) Microsoft Corporation, see docs/CsWinRT-MIT.txt.
