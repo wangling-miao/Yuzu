@@ -23,9 +23,26 @@
 | 左眼闭合 | blinkLeft | eyeBlinkLeft、blink.L、eyeBlink_L | 可用合并 blink 代替双眼 |
 | 右眼闭合 | blinkRight | eyeBlinkRight、blink.R、eyeBlink_R | 同上 |
 | 张嘴 | jawOpen | mouthOpen、aa、A | 必需 |
+| 圆唇 | mouthFunnel | funnel | 可省略 |
+| 噘嘴 | mouthPucker | pucker | 可省略 |
+| 左侧嘴角横拉 | mouthStretchLeft | mouthStretch.L、mouthStretch_L | 可用单一 mouthStretch 代替两侧 |
+| 右侧嘴角横拉 | mouthStretchRight | mouthStretch.R、mouthStretch_R | 同上 |
+| 闭唇 | mouthClose | lipClose | 可省略 |
 | 微笑 | happy | smile、joy、mouthSmile、mouthSmileLeft / Right | 可省略，忽略笑容信号 |
 
 眼嘴使用 0 到 1 的 POSITION morph targets。GLB 请在 mesh.extras.targetNames 中保留与 targets 下标对应的名称，支持 sparse。骨骼和形态键必须确实作用于可见网格。单独的眼睑骨骼不能替代眨眼形态键。缺少必需项时会提示并保留当前角色。
+
+## 视觉口型接口
+
+以下为扩展口型约定。提交 9d9915f 的首个基础试用包仅驱动开合与微笑，新增键需使用扩展口型构建。所有键以**自然闭嘴、嘴角放松**的 Basis 为参照。形态键相对 Basis 相加，每项权重 0 到 1，静息时全部为 0。
+
+- jawOpen 负责下颌与嘴部的垂直开合。仅支持此键的旧角色仍可张合。
+- mouthFunnel 使唇缘外翻、嘴角内收，形成圆形轮廓。保留中间可见的口腔，让 jawOpen 控制张开的主要幅度。
+- mouthPucker 向内收拢并沿 +Z 微微前突。尽量保持接近闭合。与 mouthFunnel 同时存在时会限制两者总量。
+- mouthStretchLeft 和 mouthStretchRight 分别向角色自身的左、右拉伸相应半侧嘴角，朝上偏移主要由 smile 或 happy 负责。也可只交 mouthStretch 对称拉伸，双侧键优先。避免同时雕刻两套相同的位移。
+- mouthClose 只作唇缘压合或收紧的微调。无需在闭合基础上将上下唇互相穿过。静息闭嘴时此键可以保持 0。闭唇动作会抑制张口，允许轻微噘嘴及微笑。
+
+建议预览 Basis、jawOpen 0.7、jawOpen 0.35 + mouthFunnel 0.7、mouthPucker 0.8、jawOpen 0.15 + 双侧横拉 0.7、mouthClose 0.7，以及分别与 blinkLeft 和 blinkRight 混合。口型来源为摄像头的 Face Landmarker 系数和脸部关键点，不读取麦克风，不进行语音转写或单字音素判定。
 
 ## 几何、颜色与透明
 
