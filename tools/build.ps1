@@ -1,4 +1,4 @@
-# Run from PowerShell 7 on Windows x64 with VS 2022 C++ tools.
+# Run from PowerShell 7 on Windows x64 with VS 2022 or 2026 C++ tools.
 # Only public dependencies are fetched. No installation or elevation.
 #Requires -Version 7.2
 [CmdletBinding()]
@@ -37,7 +37,17 @@ Write-Host '::endgroup::'
 
 Write-Host '::group::MSVC x64 build and real OpenVINO inference'
 $env:Path = "$ov/libs;$oldPath"
-cmake -S native -B "$build/native" -G 'Visual Studio 17 2022' -A x64 "-DOpenVINO_DIR=$ov/cmake" "-DYUZU_TEST_MODELS=$test"
+$vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+$installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json | ConvertFrom-Json
+if (!$installation) { throw 'Visual Studio x64 C++ build tools are required' }
+$vs = $installation.installationPath
+$generator = switch ([int]$installation.catalog.productLineVersion) {
+    2022 { 'Visual Studio 17 2022' }
+    2026 { 'Visual Studio 18 2026' }
+    default { throw "Unsupported Visual Studio version $($installation.installationVersion)" }
+}
+Write-Host "MSVC generator: $generator"
+cmake -S native -B "$build/native" -G $generator -A x64 "-DOpenVINO_DIR=$ov/cmake" "-DYUZU_TEST_MODELS=$test"
 Assert-ExitCode
 cmake --build "$build/native" --config Release --parallel 2
 Assert-ExitCode
@@ -60,10 +70,8 @@ $needed = @('openvino.dll','openvino_intel_cpu_plugin.dll','openvino_tensorflow_
     'tbb12.dll','tbbbind_2_5.dll','tbbmalloc.dll','tbbmalloc_proxy.dll')
 foreach ($dll in $needed) { Copy-Item "$ov/libs/$dll" $stage }
 # App-local release CRT from the build toolchain's redistributable directory.
-$vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
-$vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-$crt = Get-Item "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT" | Sort-Object FullName -Descending | Select-Object -First 1
-if (!$crt) { throw 'Visual C++ 2022 x64 release CRT not found' }
+$crt = Get-Item "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC14*.CRT" | Sort-Object FullName -Descending | Select-Object -First 1
+if (!$crt) { throw 'Visual C++ x64 release CRT not found' }
 Copy-Item "$($crt.FullName)/*.dll" $stage -Force
 New-Item -Type Directory -Force -Path "$stage/models","$stage/docs" | Out-Null
 Copy-Item "$test/*.tflite" "$stage/models"
