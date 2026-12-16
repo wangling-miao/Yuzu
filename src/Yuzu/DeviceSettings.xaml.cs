@@ -26,6 +26,8 @@ public partial class DeviceSettings:Window
         TongueRow.Visibility=p.TrackTongue?Visibility.Visible:Visibility.Collapsed;
         FingerRow.Visibility=p.UsesFingers?Visibility.Visible:Visibility.Collapsed;
         SetChoices(p);
+        SpeechLevel.ItemsSource=DeviceUi.SpeechChoices;
+        SpeechLevel.SelectedIndex=(int)p.Sensitivity;
         DeviceUi.ModelBox(PoseSize,p.PoseModel);
         Face.SelectionChanged+=(_,_)=>{ if(!editing) Tongue.SelectedIndex=0; };
         Hand.SelectionChanged+=(_,_)=>{ if(!editing) Finger.SelectedIndex=0; };
@@ -43,7 +45,7 @@ public partial class DeviceSettings:Window
             SetChoices(draft,host.Available);
             Status.Text=host.Available.Amd?"已连接 AMD 组件。应用后会逐项试跑。":"请查看 AMD 组件状态";
         });
-        var timer=new System.Windows.Threading.DispatcherTimer {Interval=TimeSpan.FromMilliseconds(750)};
+        var timer=new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Normal) {Interval=TimeSpan.FromMilliseconds(750)};
         timer.Tick+=(_,_)=>{ if(!Busy && !closed) RefreshSpeeds(); };
         Loaded+=async (_,_)=>await Work("正在检查设备…",async ()=>{
             timer.Start();
@@ -216,6 +218,26 @@ public partial class DeviceSettings:Window
             operationDetails=string.Join("\n",state.Notes(k));
             Status.Text=DeviceUi.Changed(k,state,runtime.Session!=null);
         });
+    }
+    void ChangeSpeech(object sender,RoutedEventArgs e)
+    {
+        if(Busy || closed || SpeechLevel.SelectedIndex<0) return;
+        var sensitivity=(MouthSensitivity)SpeechLevel.SelectedIndex;
+        // The display filter reads the preference on its next frame. Keep
+        // the current device sessions, calibration, and all unsaved choices.
+        try
+        {
+            runtime.Save(runtime.Prefs with { Sensitivity=sensitivity });
+            Status.Text="口型灵敏度已更新";
+            operationDetails="";
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+        {
+            SpeechLevel.SelectedIndex=(int)runtime.Prefs.Sensitivity;
+            Status.Text="未能保存口型设置。请检查磁盘空间和文件夹权限。";
+            operationDetails=Runtime.Detail(ex);
+        }
+        Refresh();
     }
     void Calibrate(object sender,RoutedEventArgs e)
     {

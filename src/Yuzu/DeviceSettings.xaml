@@ -103,6 +103,14 @@
               </StackPanel>
             </StackPanel>
           </Border>
+          <Border Style="{StaticResource Section}">
+            <DockPanel>
+              <TextBlock Text="口型灵敏度" Style="{StaticResource Group}"/>
+              <Button x:Name="ApplySpeech" DockPanel.Dock="Right" Style="{StaticResource Apply}" Click="ChangeSpeech" AutomationProperties.Name="应用口型灵敏度"/>
+              <ComboBox x:Name="SpeechLevel" AutomationProperties.Name="口型灵敏度"
+                        ToolTip="小幅张嘴时试试灵敏。闭嘴时嘴巴会动，可以改用平稳或重新校准。"/>
+            </DockPanel>
+          </Border>
           <TextBlock x:Name="Availability" Style="{StaticResource About}"/>
           <local:AmdPanel x:Name="AmdOptions"/>
           <Expander x:Name="More" Header="设备详情" Margin="0,6">

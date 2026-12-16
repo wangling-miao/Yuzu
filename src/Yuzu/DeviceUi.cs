@@ -14,6 +14,8 @@ public sealed class OptionLabel:IValueConverter
 
 internal static class DeviceUi
 {
+    internal static readonly string[] SpeechChoices=["标准","灵敏 · 轻声说话","平稳 · 减少误动"];
+
     public static void Fit(Window window)
     {
         var area=SystemParameters.WorkArea;

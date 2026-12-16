@@ -9,7 +9,10 @@ namespace Yuzu;
 public partial class Setup : Window
 {
     readonly Runtime runtime;
-    readonly DispatcherTimer tick=new(DispatcherPriority.Input) { Interval=TimeSpan.FromMilliseconds(33) };
+    // Input-priority timers can remain queued behind a continuously dirty
+    // software-rendered scene. Sample the latest exposure at normal priority;
+    // never enqueue one dispatcher action per camera frame.
+    readonly DispatcherTimer tick=new(DispatcherPriority.Normal) { Interval=TimeSpan.FromMilliseconds(33) };
     readonly CancellationTokenSource cancel=new();
     readonly List<string> characters=[Runtime.DefaultModel,Runtime.Bundled("Orbit")];
     readonly string[] names=["欢迎使用 Yuzu","检查摄像头","准备动作跟踪","校准姿势","试试跟随效果"];
@@ -33,6 +36,8 @@ public partial class Setup : Window
     internal Rig LastPose {get;private set;}
     internal long BridgeSteps {get;private set;}
     internal bool Busy=>preparing;
+    internal long DisplayTicks {get;private set;}
+    internal string CalibrationState=>$"page={step} running={Running} tick={tick.IsEnabled} ticks={DisplayTicks} collecting={calibration!=null}";
     internal int CurrentStep=>step;
     internal bool Calibrated=>verified;
     internal string CurrentError=>Status.Text;
@@ -50,7 +55,7 @@ public partial class Setup : Window
         RefreshGuide();
         AutoStart.IsChecked=choice.StartTracking;
         StayOnTop.IsChecked=choice.Topmost;
-        SpeechLevel.ItemsSource=new[]{"标准","灵敏 · 轻声说话","平稳 · 减少误动"};
+        SpeechLevel.ItemsSource=DeviceUi.SpeechChoices;
         SpeechLevel.SelectedIndex=(int)choice.Sensitivity;
         SpeechLevel.SelectionChanged+=(_,_)=>{
             if(SpeechLevel.SelectedIndex>=0)
@@ -435,6 +440,7 @@ public partial class Setup : Window
     }
     void OnTick(object? sender,EventArgs e)
     {
+        DisplayTicks++;
         // Hold one snapshot of the independent result queues through a UI tick.
         // A newly completed exposure after drawing could otherwise be in the
         // future relative to 'now' or disagree with the pose shown on screen.

@@ -25,7 +25,7 @@ public partial class App
             var timer=Stopwatch.StartNew();
             while(!ready() && timer.ElapsedMilliseconds<ms) await Task.Delay(40);
             Check(ready(),step+" / "+wizard?.CurrentError+" / "+wizard?.CalibrationInfo.Text+" / "+wizard?.Tracking.Text+
-                $" / {wizard?.FinalState.Text} / bridges={wizard?.BridgeSteps} left={wizard?.LastPose.Left.Target.Weight:F2} right={wizard?.LastPose.Right.Target.Weight:F2}");
+                $" / {wizard?.FinalState.Text} / {wizard?.CalibrationState} bridges={wizard?.BridgeSteps} left={wizard?.LastPose.Left.Target.Weight:F2} right={wizard?.LastPose.Right.Target.Weight:F2}");
         }
         static void Press(Button b)
         {
@@ -545,7 +545,7 @@ public partial class App
                 var s=runtime.Session;
                 var f=s?.Face; var p=s?.Pose;
                 File.AppendAllText(Path.Combine(output,"timing.txt"),
-                    $"elapsed={calibrationTimer.ElapsedMilliseconds}ms sample={w.Samples.Value} face={f?.Milliseconds:F1}ms age={now-f?.Time} pose={p?.Milliseconds:F1}ms age={now-p?.Time} {w.CalibrationInfo.Text}\n");
+                    $"elapsed={calibrationTimer.ElapsedMilliseconds}ms {w.CalibrationState} sample={w.Samples.Value} face={f?.Milliseconds:F1}ms age={now-f?.Time} pose={p?.Milliseconds:F1}ms age={now-p?.Time} {w.CalibrationInfo.Text}\n");
             }
             return w.Calibrated && w.CurrentStep==4;
         }
@@ -745,7 +745,17 @@ public partial class App
         await Task.Delay(280);
         Snapshot((FrameworkElement)settings.Content,Path.Combine(output,"tracking-details.png"));
         settings.More.IsExpanded=false;
+        var beforeSensitivity=runtime.Prefs;
+        var faceBefore=appSession.FaceState;
         settings.Hand.SelectedItem=Backend.Auto;
+        settings.SpeechLevel.SelectedIndex=(int)MouthSensitivity.Responsive;
+        Press(settings.ApplySpeech);
+        Check(runtime.Prefs==beforeSensitivity with {Sensitivity=MouthSensitivity.Responsive} &&
+            ReferenceEquals(appSession.FaceState,faceBefore) && runtime.Session==appSession && opens==openAtMenu &&
+            settings.Hand.SelectedItem is Backend.Auto,"live sensitivity preserves calibration, processors and draft hand change");
+        using(var restored=new Runtime(runtime.DataPath))
+            Check(restored.Prefs==runtime.Prefs,"restored sensitivity");
+        Mark("live speech sensitivity, persistent and independent of device choices");
         settings.Finger.SelectedItem=Backend.CPU;
         Press(settings.ApplyHand);
         await Until(()=>!settings.Busy && runtime.Prefs.Hand==Backend.Auto && runtime.Prefs.FingerDevice==Backend.CPU,
