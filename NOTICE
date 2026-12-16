@@ -14,6 +14,10 @@ For a released build, select the matching v<version> tag. Official Windows
 packages also identify their source commit in SOURCE.txt. No payment, API key
 or private service is required to build or use Yuzu.
 
+The Yuzu visual tongue model and its training and export scripts are part
+of the AGPL-3.0-only project. See docs/TONGUE.md. The CC0 source corpus
+by Stefan Murga (2019), doi:10.5683/SP2/5T2RD9, is not distributed.
+
 Separate works and notices
 
 * Mint.glb and Orbit.glb, Yuzu project, version 1.2.0. CC0 1.0 Universal.

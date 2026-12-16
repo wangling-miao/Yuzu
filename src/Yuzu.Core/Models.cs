@@ -67,6 +67,7 @@ public sealed class ModelStore(string bundle, string cache, HttpClient http)
     public static Package Pose => manifest["pose"];
     public static Package Palm => manifest["palm"];
     public static Package Hand => manifest["hand"];
+    public static Package Tongue => manifest["tongue"];
     public static Package PoseFor(PoseVariant variant) => variant switch {
         PoseVariant.Nano=>Pose, PoseVariant.Small=>manifest["poseSmall"], PoseVariant.Medium=>manifest["poseMedium"],
         _=>throw new ArgumentOutOfRangeException(nameof(variant))
@@ -101,7 +102,7 @@ public sealed class ModelStore(string bundle, string cache, HttpClient http)
     }
     public Installed Inspect()=>Inspect(PoseVariant.Nano);
     public Installed Inspect(PoseVariant variant)=>new(Find(Face),PosePath(variant),Find(Palm),Find(Hand),
-        null,Path.Combine(bundle,"amd"),variant);
+        Find(Tongue),Path.Combine(bundle,"amd"),variant);
 
     static void CheckPackage(Package package)
     {

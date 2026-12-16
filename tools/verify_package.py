@@ -19,7 +19,7 @@ REQUIRED = {
     "openvino_intel_cpu_plugin.dll", "openvino_intel_npu_plugin.dll",
     "openvino_tensorflow_lite_frontend.dll", "openvino_onnx_frontend.dll",
     "vcruntime140.dll", "msvcp140.dll", "tbb12.dll", "README.md", "THIRD_PARTY.md",
-    "docs/AVATAR.md", "docs/VERIFICATION.md", "docs/EXAMPLES.md", "docs/CC0-1.0.txt",
+    "docs/TONGUE.md", "docs/AVATAR.md", "docs/VERIFICATION.md", "docs/EXAMPLES.md", "docs/CC0-1.0.txt",
     "LICENSE", "NOTICE", "SOURCE.txt", "docs/START.md", "docs/CsWinRT-MIT.txt", "docs/WINDOWS-RUNTIME.md",
     "docs/ONNX-Runtime-MIT.txt", "Microsoft.Windows.SDK.NET.dll", "WinRT.Runtime.dll", "docs/Apache-2.0.txt", "docs/OpenVINO/LICENSE", "docs/NSIS.txt",
 }
@@ -63,7 +63,7 @@ def verify_models(names, digest):
     source = ROOT / "src" / "Yuzu.Core"
     catalog = json.loads((source / "models.json").read_text(encoding="utf-8"))
     derived = json.loads((source / "onnx.json").read_text(encoding="utf-8"))
-    models = {"models/" + k: v for key in ("face", "palm", "hand")
+    models = {"models/" + k: v for key in ("face", "palm", "hand", "tongue")
               for k, v in catalog[key]["files"].items()}
     models.update({"models/amd/" + k: v for k, v in derived.items()})
     actual = {n for n in names if n.lower().startswith("models/") or
@@ -102,7 +102,7 @@ def verify(path, expected=None):
         check(len(manifest) == len(sums) and set(manifest) == names - {"SHA256SUMS.txt"}, "file list mismatch")
         check(manifest["LICENSE"] == "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
               "missing or damaged GNU AGPL v3 text")
-        for name in ("LICENSE", "NOTICE", "THIRD_PARTY.md", "docs/CsWinRT-MIT.txt", "docs/ONNX-Runtime-MIT.txt", "docs/WINDOWS-RUNTIME.md"):
+        for name in ("LICENSE", "NOTICE", "THIRD_PARTY.md", "docs/TONGUE.md", "docs/CsWinRT-MIT.txt", "docs/ONNX-Runtime-MIT.txt", "docs/WINDOWS-RUNTIME.md"):
             check(archive.read(name) == (ROOT/name).read_bytes(), f"notice mismatch: {name}")
         check(b"AGPL-3.0-only" in archive.read("NOTICE"), "missing AGPL notice")
         info = archive.read("SOURCE.txt").decode("utf-8").splitlines()

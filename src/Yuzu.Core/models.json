@@ -48,5 +48,13 @@
     "files": {
       "yolo11m-pose.onnx": "83bbd232abd824b52afa3747629605e88afb080c25641c6d03e7c736210c44dc"
     }
+  },
+  "tongue": {
+    "url": "urn:yuzu:bundled:tongue-v1",
+    "sha256": "c6f1bfa5d7483a468eb949c9112bce2f05ef80a92565d9c9043de14a46203d0d",
+    "maxBytes": 1031728,
+    "files": {
+      "tongue-v1.onnx": "c6f1bfa5d7483a468eb949c9112bce2f05ef80a92565d9c9043de14a46203d0d"
+    }
   }
 }

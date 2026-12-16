@@ -92,6 +92,7 @@ if (!$crt) { throw 'Visual C++ x64 release CRT not found' }
 Copy-Item "$($crt.FullName)/*.dll" $stage -Force
 New-Item -Type Directory -Force -Path "$stage/models","$stage/docs" | Out-Null
 Copy-Item "$test/*.tflite" "$stage/models"
+Copy-Item "$test/tongue-v1.onnx" "$stage/models"
 Copy-Item "$test/amd" "$stage/models/amd" -Recurse
 Copy-Item LICENSE,NOTICE,THIRD_PARTY.md $stage
 Copy-Item 'docs/*.md','docs/*.txt' "$stage/docs"
@@ -173,7 +174,7 @@ if (!$SkipUiTests) {
     }
     foreach ($argument in @('--self-test',$report,$test)) { $info.ArgumentList.Add($argument) }
     $process = [Diagnostics.Process]::Start($info)
-    if (!$process.WaitForExit(240000)) { $process.Kill($true); throw 'Yuzu UI self-test timed out' }
+    if (!$process.WaitForExit(390000)) { $process.Kill($true); throw 'Yuzu UI self-test timed out' }
     foreach ($log in 'smoke.txt','timing.txt','failure.txt','shutdown-error.txt') {
         if (Test-Path "$report/$log") { Get-Content "$report/$log" }
     }

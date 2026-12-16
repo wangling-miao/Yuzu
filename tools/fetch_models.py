@@ -19,6 +19,9 @@ def checked(data, sha):
 
 
 def fetch(package):
+    if package is manifest["tongue"]:
+        name = next(iter(package["files"]))
+        return checked((root / "assets" / name).read_bytes(), package["sha256"])
     for attempt in range(3):
         try:
             with urllib.request.urlopen(package["url"], timeout=90) as response:
@@ -36,7 +39,7 @@ def main():
                         help="Also fetch Ultralytics AGPL-3.0 weights for local tests, never packaging")
     args = parser.parse_args()
     args.directory.mkdir(parents=True, exist_ok=True)
-    for name in (["face", "palm", "hand", "pose"] if args.test_pose else ["face", "palm", "hand"]):
+    for name in ["face", "palm", "hand", "tongue"] + (["pose"] if args.test_pose else []):
         package = manifest[name]
         for filename, sha in package["files"].items():
             path = args.directory / filename
