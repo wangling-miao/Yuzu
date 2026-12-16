@@ -182,10 +182,66 @@ internal static class WristTests
         Console.WriteLine("PASS same cropped pixels -> face, YOLO, palm CPU -> continuous near/far, chin, cover, release and both");
     }
 
+    // Sensor cadence is independent of the WPF compositor. The trace adds
+    // two pixels of deterministic landmark noise and has no elbow samples.
+    static void NoisyCrossing(string characters)
+    {
+        var avatar=Glb.Load(Path.Combine(characters,"Mint.glb"));
+        foreach(int hz in new[]{10,15,24,30})
+        foreach(int tick in new[]{16,33})
+        {
+            var filter=new Smoother();
+            var seed=new Random(61935);
+            var zero=new Neutral(ShouldersCalibrated:true);
+            var face=Face();
+            var body=Body();
+            Sample? palms=null;
+            int next=0;
+            float max=0,z=0,elbow=0,idle=0,lo=0,hi=0;
+            Vector3 last=default,prior=default;
+            for(int ms=0;ms<12000;ms+=tick)
+            {
+                if(ms>=next)
+                {
+                    float Noise()=>(float)seed.NextDouble()*4-2;
+                    float offset=(float)Math.Cos(Math.Max(0,ms-1750)*Math.PI/1350);
+                    var w=new Joint(320+offset*136+Noise(),236-.39f*136+Noise(),.89f);
+                    var middle=new Joint(w.X+Noise(),w.Y-.45f*110+Noise(),.89f);
+                    var h=new Observation { Present=1,Confidence=.90f,WristL=w,
+                        Geometry=new(default,0,new(middle,.45f*136+Noise()),default) };
+                    palms=new(h,ms,8,640,342);
+                    next+=1000/hz;
+                }
+                var rig=filter.At(ms,new(face,ms/34*34,20,640,342),new(body,ms/108*108,86,640,342),
+                    zero,false,TrackingMode.Wrist,palms);
+                avatar.Apply(rig);
+                var pos=avatar.JointPosition("leftHand");
+                var joint=avatar.JointPosition("leftLowerArm");
+                if(ms>=850)
+                {
+                    Require(!filter.RightFollowing && filter.LeftFollowing,"noisy crossing switched side");
+                    float distance=Vector3.Distance(pos,last)/avatar.Span;
+                    if(ms<1750) idle=Math.Max(idle,distance);
+                    max=Math.Max(max,distance);
+                    z=Math.Max(z,Math.Abs(pos.Z-last.Z)/avatar.Span);
+                    elbow=Math.Max(elbow,Vector3.Distance(joint,prior)/avatar.Span);
+                    lo=Math.Min(lo,rig.Right.Target.Position.X);
+                    hi=Math.Max(hi,rig.Right.Target.Position.X);
+                }
+                last=pos;
+                prior=joint;
+            }
+            Console.WriteLine($"noisy wrist {hz}Hz display={tick}ms peak/span wrist={max:F3} Z={z:F3} elbow={elbow:F3} idle={idle:F3}");
+            Require(lo<-.85f && hi>.85f,"smoothed wrist lost range");
+            Require(max<.193f && z<.158f && elbow<.175f && idle<.022f,"noisy low-rate discontinuity");
+        }
+    }
+
     public static void Controlled(string characters)
     {
         Mesh(Path.Combine(characters,"Mint.glb"));
         Mesh(Path.Combine(characters,"Orbit.glb"));
+        NoisyCrossing(characters);
         var zero=new Neutral();
         var f=Face();
         var p=Body();

@@ -25,12 +25,12 @@ public readonly record struct WristTarget(Vector2 Position,Vector2 Axis,float Fo
         float distance=Vector2.Distance(Position,next.Position);
         float movement=Smooth(Math.Clamp(79-105*distance,33,79));
         Vector2 offset=next.Position-Position;
-        if(distance>.007f) offset*=Math.Min(movement,dt*.0055f/distance);
-        else offset*=Smooth(190);
+        float gate=Math.Clamp((distance-.006f)/.025f,0,1);
+        offset*=Math.Min(float.Lerp(Smooth(215),movement,gate),dt*.00435f/Math.Max(distance,1e-7f));
         var axis=Vector2.Lerp(Axis,next.Axis,Smooth(76));
         var elbow=next.ElbowWeight>0?Vector2.Lerp(Elbow,next.Elbow,Smooth(65)):Elbow;
-        return new(Position+offset,axis,float.Lerp(Forward,next.Forward,Smooth(83)),
-            float.Lerp(Cup,next.Cup,Smooth(87)),w,elbow,float.Lerp(ElbowWeight,next.ElbowWeight,Smooth(97)));
+        return new(Position+offset,axis,float.Lerp(Forward,next.Forward,Smooth(Math.Clamp(190-565*Math.Abs(next.Forward-Forward),77,190))),
+            float.Lerp(Cup,next.Cup,Smooth(96)),w,elbow,float.Lerp(ElbowWeight,next.ElbowWeight,Smooth(97)));
     }
 }
 

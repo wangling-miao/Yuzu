@@ -81,17 +81,33 @@ public partial class App
             using var dest=File.Create(Path.Combine(output,name+".png"));
             png.Save(dest);
         }
+        List<string> depthFailures=[];
         foreach(bool forward in new[]{false,true})
         foreach(bool reverse in new[]{false,true})
         {
             var card=AvatarCheck.Depth(forward,reverse);
+            string tag=$"z-{(forward?"front":"behind")}-{(reverse?"reverse":"normal")}";
+            Evidence(card,tag);
             int width=card.Bitmap.PixelWidth;
-            int mid=4*(width/2+width*width/2),edge=mid+4*width/5;
             var b=card.Pixels;
-            Check(b[mid+3]==255 && (forward?b[mid+2]>180 && b[mid]<40:b[mid]>180 && b[mid+2]<40) &&
-                b[edge]>180 && b[edge+2]<40 && b[3]==0,"incorrect opaque WPF depth");
-            Evidence(card,$"z-{(forward?"front":"behind")}-{(reverse?"reverse":"normal")}");
-            Mark($"WPF Z forward={forward} reversedOrder={reverse} center RGB {b[mid+2]}/{b[mid+1]}/{b[mid]} backdrop {b[edge+2]}/{b[edge+1]}/{b[edge]}");
+            // Inspect both halves of the triangles, away from shared edges.
+            // At width 4.55..5 the inner square covers +/-54px or more, the
+            // outer square at least +/-139px. Test multiple points on each.
+            int At(int x,int y)=>4*(width/2+x+width*(width/2+y));
+            string Pixel(int i)=>$"{b[i+2]}/{b[i+1]}/{b[i]}/{b[i+3]}";
+            bool Color(int i,bool red)=>b[i+3]==255 && b[i+1]<40 &&
+                (red?b[i+2]>180 && b[i]<40:b[i]>180 && b[i+2]<40);
+            int[] centre=[At(-15,7),At(0,0),At(14,-3)];
+            int[] outer=[At(-96,-7),At(96,9),At(4,-96),At(-3,96)];
+            string msg=$"{tag} center RGBA {string.Join(' ',centre.Select(Pixel))} "+
+                $"backdrop {string.Join(' ',outer.Select(Pixel))} corner {Pixel(0)} {card.Detail}";
+            if(centre.All(i=>Color(i,forward)) && outer.All(i=>Color(i,false)) && b[3]==0)
+                Mark("WPF Z "+msg);
+            else
+            {
+                File.AppendAllText(Path.Combine(output,"smoke.txt"),"FAIL WPF Z "+msg+"\n");
+                depthFailures.Add(msg);
+            }
         }
         foreach(var sampleName in new[]{"Mint","Orbit"})
         {
@@ -121,8 +137,13 @@ public partial class App
                 return hits;
             }
             int covered=Count(marker),below=Count(underside);
-            Mark($"WPF {sampleName} marked hand in central face rectangle cover={covered} chin={below} changed={forward.Changed(contact)}");
-            Check(covered>270 && below<covered*.12 && forward.Changed(contact)>550,"hand must actually cover face "+sampleName);
+            string msg=$"WPF {sampleName} marked hand in central face rectangle cover={covered} chin={below} changed={forward.Changed(contact)}";
+            if(covered>270 && below<covered*.12 && forward.Changed(contact)>550) Mark(msg);
+            else
+            {
+                File.AppendAllText(Path.Combine(output,"smoke.txt"),"FAIL "+msg+"\n");
+                depthFailures.Add(msg);
+            }
         }
 
         // Real Windows bitmap conversion and buffer ownership, without
@@ -598,6 +619,7 @@ public partial class App
         Check(wizard==null && opens==before+1 && activeCamera=="two" && runtime.Session?.BothReady==true,"explicit camera opt-in ignored");
         Mark("opt-in restart opened only the selected synthetic device");
         Mark("settings restart through standard startup, wizard skipped, opt-out respected");
+        Check(depthFailures.Count==0,"WPF depth regression: "+string.Join(" | ",depthFailures));
         leave.PerformClick();
         await Until(()=>releases==opens,"quit release");
     }

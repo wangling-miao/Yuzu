@@ -101,7 +101,9 @@ internal sealed class AvatarCheck
                     Enumerable.Range(0,p.Positions.Length).All(k=>skin.Joints[skin.Indices[k*4]]==node):
                     p.Node==node;
                 if(hand && character.Model.Children[i] is GeometryModel3D piece)
-                    piece.Material=piece.BackMaterial=new DiffuseMaterial(Brushes.Magenta);
+                    piece.Material=piece.BackMaterial=new DiffuseMaterial(Brushes.Magenta) {
+                        AmbientColor=Colors.White, Color=Colors.Black
+                    };
             }
         }
         character.Model.Freeze();
@@ -115,8 +117,12 @@ internal sealed class AvatarCheck
         static GeometryModel3D Card(double size,double z,Brush brush)
         {
             var points=new Point3DCollection {new(-size,-size,z),new(size,-size,z),new(size,size,z),new(-size,size,z)};
-            var shape=new MeshGeometry3D { Positions=points,TriangleIndices=new Int32Collection {0,1,2,0,2,3} };
-            var paint=new DiffuseMaterial(brush);
+            var shape=new MeshGeometry3D {
+                Positions=points,TriangleIndices=new Int32Collection {0,1,2,0,2,3},
+                TextureCoordinates=new PointCollection { new(0,1),new(1,1),new(1,0),new(0,0) }
+            };
+            // Match the unlit glTF pipeline, including the ambient term.
+            var paint=new DiffuseMaterial(brush) { AmbientColor=Colors.White, Color=Colors.Black };
             return new(shape,paint) { BackMaterial=paint };
         }
         var scene=new Scene();

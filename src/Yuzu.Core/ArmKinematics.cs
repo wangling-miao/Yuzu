@@ -148,9 +148,9 @@ public sealed partial class Avatar
         var chin=ChinPosition;
         var front=FaceFront;
         var pos=t.Position;
-        float centre=Smooth(.85f,.42f,Math.Abs(pos.X));
+        float centre=Smooth(1.04f,.385f,Math.Abs(pos.X));
         float over=centre*Smooth(-.36f,.035f,pos.Y)*Smooth(1.47f,.97f,pos.Y);
-        over*=Smooth(.24f,.76f,t.Forward);
+        over*=Smooth(.16f,.685f,t.Forward);
         float cup=t.Cup;
         // At the chin use a tangent palm underneath the mesh. When it travels
         // upwards, move it in front of the face before crossing the silhouette.
@@ -190,7 +190,16 @@ public sealed partial class Avatar
             ray=Vector3.Lerp(ray,new(xy.X,xy.Y,z),over);
         }
         var n=Unit(ray,Vector3.UnitZ);
-        float d=Math.Clamp(ray.Length(),min,max);
+        float distance=ray.Length();
+        float d=Math.Clamp(distance,min,max);
+        // Slow down as the chain approaches full extension, where a small
+        // change of wrist position otherwise causes a large elbow swing.
+        float band=max*.058f;
+        if(distance>max-band && distance<max+band)
+        {
+            float gap=max+band-distance;
+            d=Math.Max(min,max-gap*gap/(4*band));
+        }
         float along=(u*u+d*d-v*v)/(2*d);
         float radius=MathF.Sqrt(Math.Max(0,u*u-along*along));
         var down=new Vector3(.56f*sign,-.96f,.17f);
