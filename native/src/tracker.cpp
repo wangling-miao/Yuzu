@@ -38,7 +38,9 @@ bool matches(const std::string& name,const std::string& family) {
 }
 
 struct Network {
+    std::shared_ptr<AmdRuntime> runtime;
     std::unique_ptr<AmdModel> amd;
+    explicit Network(std::shared_ptr<AmdRuntime> owner):runtime(std::move(owner)) {}
     ov::CompiledModel model;
     ov::InferRequest request;
     std::string actual;
@@ -46,6 +48,15 @@ struct Network {
     void init(ov::Core& core,const fs::path& file,const std::string& device,const ov::Shape& shape,
               std::initializer_list<ov::Shape> outputs) {
         try {
+            if(runtime) {
+                Layouts layouts;
+                for(auto& layout:outputs) layouts.emplace_back(layout.begin(),layout.end());
+                fs::path source=file;
+                if(source.extension()==".tflite") source.replace_extension(".onnx");
+                amd=compile_amd(runtime,source,{shape.begin(),shape.end()},layouts);
+                actual=amd->actual;
+                return;
+            }
             auto graph=core.read_model(file);
             check(graph->inputs().size()==1 && graph->input().get_element_type()==ov::element::f32,
                   "expected one float32 input");
@@ -78,7 +89,7 @@ struct Network {
             // Device discovery alone does not prove that this graph runs.
             // Exercise every input, including subgraphs skipped on a blank frame.
             auto tensor=request.get_input_tensor();
-            std::fill_n(tensor.data<float>(),tensor.get_size(),.125f);
+            probe_input(tensor.data<float>(),tensor.get_size());
             request.infer();
             for(size_t j=0;j<outputs.size();++j) {
                 auto t=request.get_output_tensor(j);
@@ -92,7 +103,7 @@ struct Network {
     }
     float* input() { return amd?amd->data.data():request.get_input_tensor().data<float>(); }
     const float* output(size_t i=0) {
-        if(amd) { check(i==0,"invalid output"); return amd->output.data(); }
+        if(amd) return amd->outputs.at(i).data();
         return request.get_output_tensor(i).data<float>();
     }
     void infer() {
@@ -110,13 +121,9 @@ struct yz_engine {
     Network primary,mesh,blend;
     std::string label;
 
-    yz_engine(int type,const yz_amd& provider,const fs::path& path):kind(type) {
-        if(kind==YUZU_POSE) primary.amd=compile_amd(provider.owner,path,{1,3,640,640},{1,56,8400});
-        else if(kind==YUZU_TONGUE) primary.amd=compile_amd(provider.owner,path,{1,3,tongue_side,tongue_side},{1,16});
-        else throw std::runtime_error("AMD NPU 需要 ONNX 模型");
-        label=primary.amd->actual;
-    }
-    yz_engine(int type,const std::string& device,const fs::path& path):kind(type) {
+    yz_engine(int type,const std::string& device,const fs::path& path,std::shared_ptr<AmdRuntime> runtime={}):
+        kind(type),primary(runtime),mesh(runtime),blend(std::move(runtime)) {
+        check(type>=YUZU_FACE && type<=YUZU_HAND,"invalid pipeline");
         if (kind==YUZU_FACE) {
             primary.init(core,path/"face_detector.tflite",device,{1,128,128,3},{{1,896,16},{1,896,1}});
             mesh.init(core,path/"face_landmarks_detector.tflite",device,{1,256,256,3},{{1,1,1,1434},{1,1,1,1},{1,1}});
@@ -273,7 +280,7 @@ int yz_amd_create(uint32_t abi,yz_amd* provider,int kind,const char* path,yz_eng
     if(out) *out=nullptr;
     return guarded(msg,cap,[&]{
         check(abi==YUZU_ABI && provider && path && *path && out,"invalid AMD NPU arguments");
-        auto engine=std::make_unique<yz_engine>(kind,*provider,fs::u8path(path));
+        auto engine=std::make_unique<yz_engine>(kind,"AMD NPU",fs::u8path(path),provider->owner);
         write_text(msg,cap,engine->label);
         *out=engine.release();
     });

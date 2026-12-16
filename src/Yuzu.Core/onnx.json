@@ -1,0 +1,7 @@
+{
+  "face_blendshapes.onnx": "f7e5a3fcc109530262da2481dba999a8d5ee629401984ed575389672ebfa2df9",
+  "face_detector.onnx": "0c5cabd741adae304b40dbfa334f3365244497a7ef94b8fdb0a0158bf2c8e55f",
+  "face_landmarks_detector.onnx": "de86c11f657528257c99aa286c60b8e6c363466fdbac1ca82223978b2d2baf16",
+  "hand_landmarks_detector.onnx": "467e4a6185a12eb91af5cf10815acdac11c85bb4d4f03f44293dce71c09daf7e",
+  "palm_detection_lite.onnx": "b27518f304605cc45d4e3dca4b82bba84050e9132b6be6e78e5ace4ec5bed27f"
+}

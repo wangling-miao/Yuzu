@@ -66,8 +66,11 @@ class Model final : public AmdModel {
     std::shared_ptr<AmdRuntime> owner;
     Ort::Session session{nullptr};
     Ort::MemoryInfo cpu=Ort::MemoryInfo::CreateCpu(OrtArenaAllocator,OrtMemTypeDefault);
-    Ort::Value source{nullptr},result{nullptr};
-    std::string input_name,output_name;
+    Ort::Value source{nullptr};
+    std::vector<Ort::Value> results;
+    std::string input_name;
+    std::vector<std::string> names;
+    std::vector<const char*> output_names;
 
     static size_t check(const Ort::TypeInfo& type,const std::vector<int64_t>& shape) {
         auto tensor=type.GetTensorTypeAndShapeInfo();
@@ -77,39 +80,46 @@ class Model final : public AmdModel {
     }
 public:
     Model(std::shared_ptr<AmdRuntime> runtime,const fs::path& file,
-          const std::vector<int64_t>& in,const std::vector<int64_t>& out):owner(std::move(runtime)) {
+          const std::vector<int64_t>& in,const Layouts& out):owner(std::move(runtime)) {
         std::lock_guard<std::mutex> lock(owner->compile);
         Ort::SessionOptions options;
         options.AddConfigEntry("session.disable_cpu_ep_fallback","1");
         options.AddConfigEntry("session.record_ep_graph_assignment_info","1");
         options.AppendExecutionProvider_V2(owner->env,owner->npu,std::unordered_map<std::string,std::string>{});
         session=Ort::Session(owner->env,file.c_str(),options);
-        if(session.GetInputCount()!=1 || session.GetOutputCount()!=1)
-            throw std::runtime_error("需要单输入和单输出的模型");
-        data.assign(check(session.GetInputTypeInfo(0),in),.125f);
-        output.resize(check(session.GetOutputTypeInfo(0),out));
-        if(data.empty() || output.empty()) throw std::runtime_error("模型张量为空");
+        if(session.GetInputCount()!=1 || session.GetOutputCount()!=out.size() || out.empty())
+            throw std::runtime_error("模型输入或输出数量不匹配");
+        data.resize(check(session.GetInputTypeInfo(0),in));
+        if(data.empty()) throw std::runtime_error("模型张量为空");
+        probe_input(data.data(),data.size());
         Ort::AllocatorWithDefaultOptions allocator;
         input_name=session.GetInputNameAllocated(0,allocator).get();
-        output_name=session.GetOutputNameAllocated(0,allocator).get();
         source=Ort::Value::CreateTensor<float>(cpu,data.data(),data.size(),in.data(),in.size());
-        result=Ort::Value::CreateTensor<float>(cpu,output.data(),output.size(),out.data(),out.size());
+        outputs.resize(out.size());
+        for(size_t i=0;i<out.size();++i) {
+            names.emplace_back(session.GetOutputNameAllocated(i,allocator).get());
+            auto& output=outputs[i];
+            output.resize(check(session.GetOutputTypeInfo(i),out[i]));
+            if(output.empty()) throw std::runtime_error("模型输出为空");
+            results.push_back(Ort::Value::CreateTensor<float>(cpu,output.data(),output.size(),out[i].data(),out[i].size()));
+        }
+        for(const auto& name:names) output_names.push_back(name.c_str());
         auto count=require_exclusive_amd(partitions(session));
         infer();
-        if(!std::all_of(output.begin(),output.end(),[](float v){return std::isfinite(v);}))
-            throw std::runtime_error("AMD NPU 测试输出无效");
+        for(const auto& output:outputs)
+            if(!std::all_of(output.begin(),output.end(),[](float v){return std::isfinite(v);}))
+                throw std::runtime_error("AMD NPU 测试输出无效");
         actual="AMD NPU (Vitis AI, "+std::to_string(count)+" nodes)";
     }
 
     void infer() override {
         const char* a=input_name.c_str();
-        const char* b=output_name.c_str();
-        session.Run(Ort::RunOptions{nullptr},&a,&source,1,&b,&result,1);
+        session.Run(Ort::RunOptions{nullptr},&a,&source,1,output_names.data(),results.data(),results.size());
     }
 };
 
 std::unique_ptr<AmdModel> compile_amd(std::shared_ptr<AmdRuntime> runtime,const fs::path& file,
-                                     const std::vector<int64_t>& in,const std::vector<int64_t>& out) {
+                                     const std::vector<int64_t>& in,const Layouts& out) {
     if(!runtime) throw std::runtime_error("AMD NPU 未连接");
     return std::make_unique<Model>(std::move(runtime),file,in,out);
 }
@@ -120,7 +130,7 @@ std::shared_ptr<AmdRuntime> open_amd(void*,const std::filesystem::path&) {
     throw std::runtime_error("此构建未启用 Windows ML");
 }
 std::unique_ptr<AmdModel> compile_amd(std::shared_ptr<AmdRuntime>,const std::filesystem::path&,
-                                     const std::vector<int64_t>&,const std::vector<int64_t>&) {
+                                     const std::vector<int64_t>&,const Layouts&) {
     throw std::runtime_error("此构建未启用 Windows ML");
 }
 }

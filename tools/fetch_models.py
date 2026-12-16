@@ -36,7 +36,7 @@ def main():
                         help="Also fetch Ultralytics AGPL-3.0 weights for local tests, never packaging")
     args = parser.parse_args()
     args.directory.mkdir(parents=True, exist_ok=True)
-    for name in (["face", "palm", "pose"] if args.test_pose else ["face", "palm"]):
+    for name in (["face", "palm", "hand", "pose"] if args.test_pose else ["face", "palm", "hand"]):
         package = manifest[name]
         for filename, sha in package["files"].items():
             path = args.directory / filename
@@ -46,7 +46,7 @@ def main():
             print(name, "already verified")
             continue
         data = fetch(package)
-        if name == "face":
+        if name in ("face", "hand"):
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 for filename, sha in package["files"].items():
                     (args.directory / filename).write_bytes(checked(archive.read(filename), sha))

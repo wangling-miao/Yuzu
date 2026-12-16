@@ -30,14 +30,22 @@ inline size_t require_exclusive_amd(const std::vector<Partition>& graph) {
     return count;
 }
 
+// A single point repeated 146 times makes the blendshape normalization
+// scale zero. Exercise that graph with a non-degenerate face-sized grid.
+inline void probe_input(float* data,size_t count) {
+    for(size_t i=0;i<count;++i)
+        data[i]=count==292 ? (i%2==0 ? float(i/2%19)*10.f : float(i/2/19)*23.75f) : .125f;
+}
+using Layouts=std::vector<std::vector<int64_t>>;
 struct AmdRuntime;
 struct AmdModel {
     std::string actual;
-    std::vector<float> data, output;
+    std::vector<float> data;
+    std::vector<std::vector<float>> outputs;
     virtual ~AmdModel()=default;
     virtual void infer()=0;
 };
 std::shared_ptr<AmdRuntime> open_amd(void* get_api_base,const std::filesystem::path& provider);
 std::unique_ptr<AmdModel> compile_amd(std::shared_ptr<AmdRuntime> runtime,const std::filesystem::path& model,
-                                     const std::vector<int64_t>& input,const std::vector<int64_t>& output);
+                                     const std::vector<int64_t>& input,const Layouts& outputs);
 }

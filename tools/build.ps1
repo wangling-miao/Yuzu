@@ -36,6 +36,14 @@ python tools/ort_headers.py "$build/ort-headers"
 Assert-ExitCode
 python tools/fetch_models.py "$test" --test-pose
 Assert-ExitCode
+python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --no-deps --target "$build/converter" -r tools/amd-models-requirements.txt
+Assert-ExitCode
+$previousPythonPath=$env:PYTHONPATH
+try {
+    $env:PYTHONPATH="$build/sdk;$build/converter"
+    python tools/amd_models.py "$test"
+    Assert-ExitCode
+} finally { $env:PYTHONPATH=$previousPythonPath }
 python tools/atlas_fixture.py "$test/atlas.glb"
 Assert-ExitCode
 python tools/make_icon.py build/yuzu.ico
@@ -84,6 +92,7 @@ if (!$crt) { throw 'Visual C++ x64 release CRT not found' }
 Copy-Item "$($crt.FullName)/*.dll" $stage -Force
 New-Item -Type Directory -Force -Path "$stage/models","$stage/docs" | Out-Null
 Copy-Item "$test/*.tflite" "$stage/models"
+Copy-Item "$test/amd" "$stage/models/amd" -Recurse
 Copy-Item LICENSE,NOTICE,THIRD_PARTY.md $stage
 Copy-Item 'docs/*.md','docs/*.txt' "$stage/docs"
 # Package the offline guide. Repository screenshots stay on GitHub.
@@ -110,7 +119,9 @@ foreach ($entry in 'Mint','Orbit','1.2.0','CC0','tools/make_examples.py') {
     if (!(Select-String -SimpleMatch $entry -Path "$stage/docs/EXAMPLES.md")) { throw "Missing example attribution $entry" }
 }
 Write-Host 'PASS CC0 text and both model attributions'
-$forbidden = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Extension -in '.pt','.onnx','.task','.avi','.mp4','.jpg','.vrm' }
+python tools/verify_package.py --models-only "$stage"
+Assert-ExitCode
+$forbidden = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Extension -in '.pt','.task','.avi','.mp4','.jpg','.vrm' }
 if ($forbidden) { throw 'Unexpected weights or private data in package' }
 $examples = @(Get-ChildItem $stage -Recurse -File -Filter '*.glb')
 if ($examples.Count -ne 2 -or ($examples.Name | Sort-Object) -join ',' -ne 'Mint.glb,Orbit.glb') { throw 'Unexpected avatar in package' }

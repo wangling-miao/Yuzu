@@ -16,9 +16,13 @@ Yuzu 本身使用 [AGPL-3.0-only](LICENSE)。应用、测试、原生推理代�
 
 输入点顺序取自 [MediaPipe 的模型接口](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/cc/vision/face_landmarker/face_blendshapes_graph.cc)，Copyright 2023 The MediaPipe Authors。保留的部分仅为模型输入索引表，已独立实现采样、推理和映射。视觉口型与眨眼的系数顺序按 [Face Landmarker 官方 Blendshapes 枚举](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/python/vision/face_landmarker.py) 核对。见 [Apache 2.0 全文](docs/Apache-2.0.txt)。
 
-## 近景手掌检测
+## 手掌检测与手部关键点
 
-随应用提供 Google MediaPipe [Palm Detection Lite](https://storage.googleapis.com/mediapipe-assets/palm_detection_lite.tflite)，未修改的模型为 1,985,440 字节，SHA-256 为 `e9a4aaddf90dda56a87235303cf00e4c2d3fb28725f68fd88772997dac905c18`。许可依据为 Google [Hand Tracking Lite / Full 模型卡](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Hand%20Tracking%20%28Lite_Full%29%20with%20Fairness%20Oct%202021.pdf)，适用 [Apache 2.0](docs/Apache-2.0.txt)。参照 [Google 检测接口](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/modules/palm_detection/palm_detection_cpu.pbtxt) 独立实现 OpenVINO 输入、锚框与腕点解码。未打包手指关键点网络。使用原模型返回的腕点、指根方向和框大小，手臂归属由应用结合其他观测与时间连续性判定。未使用或再分发其他手部权重。
+随应用提供 Google MediaPipe [Palm Detection Lite](https://storage.googleapis.com/mediapipe-assets/palm_detection_lite.tflite)，未修改的模型为 1,985,440 字节，SHA-256 为 `e9a4aaddf90dda56a87235303cf00e4c2d3fb28725f68fd88772997dac905c18`。许可依据为 Google [Hand Tracking Lite / Full 模型卡](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Hand%20Tracking%20%28Lite_Full%29%20with%20Fairness%20Oct%202021.pdf)，适用 [Apache 2.0](docs/Apache-2.0.txt)。参照 [Google 检测接口](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/modules/palm_detection/palm_detection_cpu.pbtxt) 独立实现 OpenVINO 输入、锚框与腕点解码。使用检测模型返回的腕点、指根方向和框大小建立局部区域，手臂归属由应用结合其他观测与时间连续性判定。
+
+从 Google [Hand Landmarker float16/1](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task) 提取原始 hand_landmarks_detector.tflite（5,478,949 字节，SHA-256 为 `6acda74af3fbf40e68265c20c7394b2bad81a16a481dcd79ad7a081887c3d6b9`）。用途为 21 个图像点、21 个相对三维点、可见置信度和左右手分数，许可同上。完整 task 包 SHA-256 为 `fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1`，未分发其中的第二份掌检测模型。
+
+Yuzu 通过 tools/amd_models.py 将上述五个 Apache 2.0 模型另行转换为固定形状 ONNX，供可选 Windows ML 后端试运行。转换修改了计算图格式和形状表达，保留原权重和输出顺序。转换副本包含原文件摘要和改动说明，沿用 Google / MediaPipe 各自的 Apache 2.0 条款。
 
 ## 上半身模型
 

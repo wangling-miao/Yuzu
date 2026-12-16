@@ -85,7 +85,8 @@ YUZU_API int yz_create(uint32_t abi, int kind, const char* device, const char* p
                        yz_engine** handle, char* message, uint32_t capacity);
 // Optional Windows ML path. The calling host validates and pins the ORT
 // module, passes its OrtGetApiBase export and the certified catalog DLL.
-// Only ONNX POSE and TONGUE are eligible. An engine keeps its EP alive.
+// The graph directory contains verified ONNX equivalents for this backend.
+// The engine holds a strong reference to its provider.
 YUZU_API int yz_amd_open(uint32_t abi, void* get_api_base, const char* provider,
                         yz_amd** result, char* message, uint32_t capacity);
 YUZU_API int yz_amd_create(uint32_t abi, yz_amd* provider, int kind, const char* path,
