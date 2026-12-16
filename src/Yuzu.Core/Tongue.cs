@@ -31,7 +31,14 @@ internal sealed class TongueTracker
         if(!(input.Score>=threshold && input.Score<=1 && input.Extension is >=.125f and <=1 &&
             MathF.Abs(input.Horizontal)<=1 && MathF.Abs(input.Vertical)<=1)) return default;
         float length=Math.Clamp((input.Extension-.09f)*1.23f,0,1);
-        float Direction(float v)=>MathF.CopySign(Math.Clamp((MathF.Abs(v)-.072f)*1.24f,0,1),v);
+        // Keep the rest band and endpoints fixed. A gentle concave mapping
+        // makes smaller visible turns readable without amplifying extension
+        // or turning the auxiliary classification into a direction switch.
+        static float Direction(float v)
+        {
+            float t=Math.Clamp((MathF.Abs(v)-.072f)*1.24f,0,1);
+            return MathF.CopySign(t*(1+.40f*(1-t)),v);
+        }
         return new TonguePose(length,Direction(input.Horizontal)*length,
             Direction(input.Vertical)*length).Bounded();
     }

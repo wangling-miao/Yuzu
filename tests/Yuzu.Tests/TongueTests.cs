@@ -53,6 +53,27 @@ internal static class TongueTests
     public static void Run(string folder)
     {
         LipOcclusion();
+        TonguePose Project(float x,float y)=>Motion.Map(Face(new(.997f,.72f,x,y)),default,new(),false).Tongue;
+        var middle=Project(0,0);
+        Require(middle.Out>.6f && Project(.07f,-.07f)==middle,"quiet directional band");
+        var prior=middle;
+        for(int i=1;i<=40;++i)
+        {
+            float d=.07f+.02f*i;
+            var lateral=Project(d,0);
+            var vertical=Project(0,d);
+            Require(lateral.Reflect()==Project(-d,0) && lateral.Horizontal==vertical.Vertical &&
+                vertical.Vertical==-Project(0,-d).Vertical && lateral.Out==middle.Out &&
+                vertical.Out==middle.Out,"independent signed axes");
+            Require(lateral.Horizontal>prior.Horizontal && lateral.Horizontal-prior.Horizontal<.03f,
+                "continuous projected motion");
+            var diagonal=Project(d,-d);
+            Require(diagonal.Horizontal>0 && diagonal.Vertical==-diagonal.Horizontal &&
+                float.Hypot(diagonal.Horizontal,diagonal.Vertical)<=middle.Out+.001f,"diagonal span");
+            prior=lateral;
+        }
+        Require(prior.Horizontal>.97f*middle.Out && Project(.28f,0).Horizontal>.32f*middle.Out,
+            "small motion and full extension");
         var f=Face(default);
         f.Jaw=f.Smile=f.BlinkLeft=1;
         f.Lips=new(1,1,1,1,1,1,.43f,.25f);
