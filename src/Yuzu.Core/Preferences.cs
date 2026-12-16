@@ -2,7 +2,13 @@ using System.Text.Json;
 
 namespace Yuzu.Core;
 
-public enum TrackingMode { Full, Raise, Face }
+// Values are persisted. Never reorder the original three modes.
+public enum TrackingMode { Full = 0, Raise = 1, Face = 2, Wrist = 3 }
+
+public static class Modes
+{
+    public static bool UsesPalm(this TrackingMode mode)=>mode is TrackingMode.Raise or TrackingMode.Wrist;
+}
 
 public sealed record Preferences
 {

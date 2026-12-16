@@ -68,7 +68,7 @@ internal sealed class AvatarCheck
         avatar=Glb.Load(path);
         this.legacy=legacy;
     }
-    public Frame Render(Rig rig)
+    public Frame Render(Rig rig,bool markHand=false)
     {
         // WPF's synchronous bitmap channel is independent of the live
         // window compositor. Never mutate or reuse a mesh submitted to
@@ -89,7 +89,49 @@ internal sealed class AvatarCheck
         }
         scene.Replace(character);
         scene.Set(rig,0,false);
+        if(markHand)
+        {
+            // Diagnostic pass on a separate, never-shown scene. Change only
+            // color on the example's hand, leaving its geometry and Z intact.
+            var node=avatar.Bones["leftHand"];
+            for(int i=0;i<avatar.Parts.Length;i++)
+            {
+                var p=avatar.Parts[i];
+                bool hand=p.Skin is { } skin?
+                    Enumerable.Range(0,p.Positions.Length).All(k=>skin.Joints[skin.Indices[k*4]]==node):
+                    p.Node==node;
+                if(hand && character.Model.Children[i] is GeometryModel3D piece)
+                    piece.Material=piece.BackMaterial=new DiffuseMaterial(Brushes.Magenta);
+            }
+        }
         character.Model.Freeze();
+        return Pixels(scene);
+    }
+
+    // Two opaque test planes use exactly the desktop viewport, light and
+    // camera. Swapping both submission order and depth isolates Z behavior.
+    internal static Frame Depth(bool forward,bool reverse)
+    {
+        static GeometryModel3D Card(double size,double z,Brush brush)
+        {
+            var points=new Point3DCollection {new(-size,-size,z),new(size,-size,z),new(size,size,z),new(-size,size,z)};
+            var shape=new MeshGeometry3D { Positions=points,TriangleIndices=new Int32Collection {0,1,2,0,2,3} };
+            var paint=new DiffuseMaterial(brush);
+            return new(shape,paint) { BackMaterial=paint };
+        }
+        var scene=new Scene();
+        var face=Card(1.45,0,Brushes.Blue);
+        var hand=Card(.57,forward?.55:-.55,Brushes.Red);
+        var group=new Model3DGroup();
+        group.Children.Add(reverse?hand:face);
+        group.Children.Add(reverse?face:hand);
+        group.Freeze();
+        scene.Children.Add(new ModelVisual3D { Content=group });
+        return Pixels(scene);
+    }
+
+    static Frame Pixels(Scene scene)
+    {
         scene.Measure(new Size(Side,Side));
         scene.Arrange(new Rect(0,0,Side,Side));
         scene.UpdateLayout();
@@ -130,7 +172,7 @@ internal sealed class AvatarCheck
         var reference=mint.Render(Rig.Neutral);
         var rest=selected.Render(Rig.Neutral);
         var cache=new Dictionary<int,(Frame,Frame)> { [0]=(reference,rest) };
-        var options=new ComboBox { ItemsSource=new[] {"自然睁眼","角色左眼闭合","角色右眼闭合","双眼闭合","抬起角色左手","低头并闭眼"},
+        var options=new ComboBox { ItemsSource=new[] {"自然睁眼","角色左眼闭合","角色右眼闭合","双眼闭合","抬起角色左手","低头并闭眼","手掌移到脸前","手掌托住下巴"},
             SelectedIndex=0,Margin=new Thickness(0,12,0,5),MinWidth=195,HorizontalAlignment=HorizontalAlignment.Left };
         var images=new[]{new Image(),new Image()};
         var labels=new[]{new TextBlock(),new TextBlock()};
@@ -148,6 +190,8 @@ internal sealed class AvatarCheck
                 3=>Rig.Neutral with { RightEye=1,LeftEye=1 },
                 4=>Rig.Neutral with { Right=new(.06f,85,165,.1f) },
                 5=>Rig.Neutral with { Pitch=17,RightEye=1,LeftEye=1 },
+                6=>DemoMotion.Hand(.025f,.46f,1),
+                7=>DemoMotion.Hand(.06f,-.37f,.48f,1),
                 _=>Rig.Neutral
             };
             int pose=options.SelectedIndex;

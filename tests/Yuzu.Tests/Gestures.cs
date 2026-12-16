@@ -19,16 +19,20 @@ internal static class Gestures
         var c=new Calibration();
         var raised=new Calibration(TrackingMode.Raise);
         var face=new Calibration(TrackingMode.Face);
-        Neutral? r=null,b=null;
+        var follow=new Calibration(TrackingMode.Wrist);
+        Neutral? r=null,b=null,wristZero=null;
         for(int i=0;i<Calibration.Needed;i++)
         {
             var t=i*66;
             Assert(c.Add(new(f,t),new(p,t),t)==null,"missing wrists cannot silently complete");
             r=raised.Add(new(f,t),new(p,t),t);
+            var withGeometry=f; withGeometry.Geometry=new(new(320,210,1),120,default,default);
+            wristZero=follow.Add(new(withGeometry,t),new(p,t),t);
             b=face.Add(new(f,t),null,t);
         }
-        Assert(c.Count==0 && c.Hint.Contains("举手模式") && r is {ElbowsCalibrated:false} &&
-            b is {ElbowsCalibrated:false},"partial calibrations must be explicit");
+        Assert(c.Count==0 && c.Hint.Contains("手腕跟随") && r is {ElbowsCalibrated:false} &&
+            b is {ElbowsCalibrated:false} && wristZero is {ElbowsCalibrated:false, ShouldersCalibrated:true,
+                FaceScale:.6f,ChinDrop:.5f},"partial calibrations must be explicit");
         p.ElbowL=new(440,381,1); p.ElbowR=new(200,381,1);
         for(int i=0;i<12;i++) Assert(c.Add(new(f,i),new(p,i),i)==null,"wrists required");
         p.WristL=new(455,505,.96f); p.WristR=new(187,505,.96f);
@@ -165,6 +169,11 @@ internal static class Gestures
             int t=0,active=0,faces=0,palms=0;
             var filter=new Smoother();
             var reflected=new Smoother();
+            var wrist=new Smoother();
+            var reversed=new Smoother();
+            int following=0;
+            float opposite=0,range=0;
+            var wristRig=Rig.Neutral;
             Rig rig=Rig.Neutral;
             void Step(int side,int x)
             {
@@ -175,6 +184,17 @@ internal static class Gestures
                 rig=filter.At(t,f,p,zero,false,TrackingMode.Raise,h);
                 var flipped=reflected.At(t,f,p,zero,true,TrackingMode.Raise,h);
                 Assert(flipped==rig.Reflect(),"single reflection during crossing");
+                wristRig=wrist.At(t,f,p,zero,false,TrackingMode.Wrist,h);
+                var reflectedWrist=reversed.At(t,f,p,zero,true,TrackingMode.Wrist,h);
+                Assert(wristRig.Reflect()==reflectedWrist,"wrist reflected only once");
+                if(side==hand)
+                {
+                    if(hand==1?wrist.LeftFollowing:wrist.RightFollowing) following++;
+                    var expected=hand==1?wristRig.Right.Target:wristRig.Left.Target;
+                    var other=hand==1?wristRig.Left.Target:wristRig.Right.Target;
+                    opposite=Math.Max(opposite,other.Weight);
+                    range=Math.Max(range,(hand==1?-1:1)*expected.Position.X*expected.Weight);
+                }
                 if(f.Data.Seen) faces++;
                 if(h.Data.Seen) palms++;
                 t+=70;
@@ -189,7 +209,10 @@ internal static class Gestures
             }
             Assert(active>=4 && !filter.LeftRaised && !filter.RightRaised,"crossing must start and then stop");
             Console.WriteLine($"CPU crossing {height} side={hand} frames={path.Length} active={active} wrong=0 face={faces} palm={palms}");
+            Console.WriteLine($"CPU wrist path {height} side={hand} followed={following}/{path.Length} beyond nose={range:F2} opposite={opposite:F2}");
+            Assert(following>=path.Length-8 && opposite<.05f && range>.67f,"wrist must continue across midline "+height+"/"+hand);
             for(int i=0;i<10;i++) Step(0,0);
+            Assert(wristRig.Left.Target.Weight<.05f && wristRig.Right.Target.Weight<.05f,"CPU crossed palm release");
             // Palm confidence varies over the path. Keep the low-confidence
             // positions and allow acquisition as the new hand nears the face.
             foreach(int x in new[]{135,135,135,135,135,130,125,120,116,110})
@@ -197,6 +220,8 @@ internal static class Gestures
                 Step(3-hand,x);
                 Assert(!(hand==1?filter.LeftRaised:filter.RightRaised),"old hand after a visible exit");
             }
+            Assert(hand==1?wrist.RightFollowing && !wrist.LeftFollowing:wrist.LeftFollowing && !wrist.RightFollowing,
+                "opposite wrist must be able to enter after exit");
             Assert(hand==1?filter.RightRaised:filter.LeftRaised,
                 $"other hand after a visible exit y={height} side={hand}");
         }
@@ -206,6 +231,7 @@ internal static class Gestures
     {
         using var palm=new NativeProcessor(Pipeline.Palm,Backend.CPU,Path.Combine(models,ModelStore.Palm.Files.Keys.Single()));
         Assert(palm.Actual.StartsWith("CPU"),"actual palm device");
+        WristTests.Generated(face,pose,palm,zero);
         Crossings(face,pose,palm,zero);
         bool recovered=false;
         foreach(int offset in new[]{95,116,167})

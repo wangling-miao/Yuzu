@@ -155,7 +155,7 @@ if (!$SkipUiTests) {
     }
     foreach ($argument in @('--self-test',$report,$test)) { $info.ArgumentList.Add($argument) }
     $process = [Diagnostics.Process]::Start($info)
-    if (!$process.WaitForExit(180000)) { $process.Kill($true); throw 'Yuzu UI self-test timed out' }
+    if (!$process.WaitForExit(240000)) { $process.Kill($true); throw 'Yuzu UI self-test timed out' }
     foreach ($log in 'smoke.txt','timing.txt','failure.txt','shutdown-error.txt') {
         if (Test-Path "$report/$log") { Get-Content "$report/$log" }
     }

@@ -74,6 +74,57 @@ public partial class App
             "independent Mint color and eyelid reference");
         Mark("offline character comparison uses colored Mint and a full closure");
 
+        void Evidence(AvatarCheck.Frame frame,string name)
+        {
+            var png=new PngBitmapEncoder();
+            png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(frame.Bitmap));
+            using var dest=File.Create(Path.Combine(output,name+".png"));
+            png.Save(dest);
+        }
+        foreach(bool forward in new[]{false,true})
+        foreach(bool reverse in new[]{false,true})
+        {
+            var card=AvatarCheck.Depth(forward,reverse);
+            int width=card.Bitmap.PixelWidth;
+            int mid=4*(width/2+width*width/2),edge=mid+4*width/5;
+            var b=card.Pixels;
+            Check(b[mid+3]==255 && (forward?b[mid+2]>180 && b[mid]<40:b[mid]>180 && b[mid+2]<40) &&
+                b[edge]>180 && b[edge+2]<40 && b[3]==0,"incorrect opaque WPF depth");
+            Evidence(card,$"z-{(forward?"front":"behind")}-{(reverse?"reverse":"normal")}");
+            Mark($"WPF Z forward={forward} reversedOrder={reverse} center RGB {b[mid+2]}/{b[mid+1]}/{b[mid]} backdrop {b[edge+2]}/{b[edge+1]}/{b[edge]}");
+        }
+        foreach(var sampleName in new[]{"Mint","Orbit"})
+        {
+            var check=new AvatarCheck(Runtime.Bundled(sampleName));
+            var rest=check.Render(Rig.Neutral);
+            var front=DemoMotion.Hand(.025f,.46f,1);
+            var cup=DemoMotion.Hand(.06f,-.37f,.48f,1);
+            var forward=check.Render(front);
+            var contact=check.Render(cup);
+            var marker=check.Render(front,true);
+            var underside=check.Render(cup,true);
+            Evidence(forward,sampleName+"-cover");
+            Evidence(contact,sampleName+"-chin");
+            Evidence(marker,sampleName+"-hand-pass");
+            // Front-of-face coverage within the neutral lower face. Exclude
+            // sleeves, background and torso using a separate hand material ID.
+            int Count(AvatarCheck.Frame hand)
+            {
+                int hits=0;
+                for(int y=202;y<282;y++)
+                for(int x=166;x<314;x++)
+                {
+                    int at=4*(x+hand.Bitmap.PixelWidth*y);
+                    var p=hand.Pixels;
+                    if(rest.Pixels[at+3]>245 && p[at]>195 && p[at+1]<45 && p[at+2]>195) hits++;
+                }
+                return hits;
+            }
+            int covered=Count(marker),below=Count(underside);
+            Mark($"WPF {sampleName} marked hand in central face rectangle cover={covered} chin={below} changed={forward.Changed(contact)}");
+            Check(covered>270 && below<covered*.12 && forward.Changed(contact)>550,"hand must actually cover face "+sampleName);
+        }
+
         // Real Windows bitmap conversion and buffer ownership, without
         // opening a sensor. Exercise both BGRA and a native gray format.
         using(var sample=Synthetic.Draw())
@@ -161,17 +212,17 @@ public partial class App
         var (compare,action)=AvatarCheck.Compare(imported,InspectPose);
         compare.Show();
         await Until(()=>compare.IsLoaded && compare.IsVisible,"offline role comparison");
-        foreach(int move in new[]{0,1,2,3,4,5})
+        foreach(int move in new[]{0,1,2,3,4,5,6,7})
         {
             action.SelectedIndex=move;
             await Task.Delay(70);
             Snapshot((FrameworkElement)compare.Content,Path.Combine(output,$"compare-{move}.png"));
         }
         for(int repeat=0;repeat<3;repeat++)
-        foreach(int index in new[]{0,3,4,5,2,1}) action.SelectedIndex=index;
+        foreach(int index in new[]{0,3,4,5,7,6,2,1}) action.SelectedIndex=index;
         compare.Close();
         Check(runtime.Session==null && opens==0,"offline comparison must leave the camera closed");
-        Mark("offline comparison dialog, two characters, all six poses, no camera");
+        Mark("offline comparison dialog, two characters, all eight poses, no camera");
         w.PickAvatar=()=>imported;
         Press(w.ChooseAvatar);
         Check(w.StageCaption.Text=="外部 演示" && w.CharacterBox.SelectedIndex==2 && w.CharacterDetail.Text.Contains("圆唇"),
@@ -243,6 +294,7 @@ public partial class App
         Press(w.Next);
         await Until(()=>!w.Busy && w.CurrentStep==2,"installer");
         Check(runtime.Session==null && !w.Next.IsEnabled && !w.Accept.IsChecked.GetValueOrDefault(),"no model, no consent");
+        Check(w.TrackingChoice.SelectedIndex==(int)TrackingMode.Wrist,"new users can start in wrist mode");
         Check(!w.Fetch.IsEnabled && !w.Offline.IsEnabled,"license gate");
         Page("models");
         w.TrackingChoice.SelectedIndex=(int)TrackingMode.Face;
@@ -303,7 +355,7 @@ public partial class App
         Check(runtime.Session!.FaceState.Actual.StartsWith("CPU") && runtime.Session.PoseState.Actual.StartsWith("CPU"),"CPU execution");
         Check(w.MotionMirror.IsChecked==true && w.PreviewMirror.IsChecked==true,"fresh profile mirrors");
         Press(w.Next);
-        await Until(()=>!w.Busy && w.CalibrationInfo.Text.Contains("举手模式"),"missing wrists must block full calibration");
+        await Until(()=>!w.Busy && w.CalibrationInfo.Text.Contains("手腕跟随"),"missing wrists must block full calibration");
         Check(!w.Calibrated && !w.Next.IsEnabled && !w.Tracking.Text.Contains("手臂已校准"),"premature arm success");
         Page("framing");
         w.LiveChoice.SelectedIndex=(int)TrackingMode.Raise;
@@ -375,6 +427,41 @@ public partial class App
         await Follow(0,"neutral",r=>runtime.Session?.Face?.Data.Seen==true && runtime.Session?.Pose?.Data.Seen==true &&
             r.Lips.Max<.03 && r.Jaw<.03);
         Mark("live visual articulation, independent preview/action mirrors, neutral on loss and recovery");
+        Press(w.Previous);
+        await Until(()=>!w.Busy && w.CurrentStep==3 && w.Next.IsEnabled,"near wrist recalibration");
+        w.LiveChoice.SelectedIndex=(int)TrackingMode.Wrist;
+        await Until(()=>!w.Busy && w.Next.IsEnabled && runtime.Session?.PalmState.Ready==true &&
+            w.Tracking.Text.Contains("手腕跟随"),"wrist pipeline",45000);
+        Page("wrist-calibration");
+        Press(w.Next);
+        await Until(()=>w.CurrentStep==4 && w.FinalState.Text.Contains("把手抬到镜头里"),"wrist calibration");
+        await Follow(14,"wrist-side",r=>r.Right.Target.Weight>.91f && r.Right.Target.Position.X>.77f && r.Left.Target.Weight<.05f);
+        await Until(()=>w.FinalState.Text.Contains("左手跟随中"),"wrist feedback");
+        await Follow(15,"wrist-up",r=>r.Right.Target.Weight>.89f && r.Right.Target.Position.Y>.55f);
+        await Follow(16,"wrist-middle",r=>r.Right.Target.Position.Y<.27f && r.Right.Target.Weight>.85f);
+        await Follow(17,"wrist-down",r=>r.Right.Target.Position.Y<-.14f && r.Right.Target.Weight>.84f);
+        await Follow(18,"wrist-inward",r=>r.Right.Target.Position.X<.6f && r.Right.Target.Weight>.84f);
+        await Follow(19,"wrist-chin",r=>r.Right.Target.Cup>.63f && r.Right.Target.Axis.X<-.73f && r.Right.Target.Weight>.88f && r.Left.Target.Weight<.02f);
+        Page("wrist-chin");
+        await Follow(20,"wrist-lift",r=>r.Right.Target.Cup<.24f && r.Right.Target.Weight>.85f);
+        await Follow(21,"wrist-cover",r=>r.Right.Target.Position.Y>.28f && r.Right.Target.Forward>.85f && r.Right.Target.Weight>.88f);
+        Page("wrist-cover");
+        w.FinalMirror.IsChecked=true;
+        w.FinalMirror.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Follow(21,"wrist-reflected",r=>r.Left.Target.Weight>.87f && r.Right.Target.Weight==0);
+        w.FinalMirror.IsChecked=false;
+        w.FinalMirror.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Follow(0,"wrist-release",r=>r.Left.Target.Weight<.01f && r.Right.Target.Weight<.01f);
+        await Follow(11,"wrist-both",r=>r.Left.Target.Weight>.86f && r.Right.Target.Weight>.86f);
+        Page("wrist-both");
+        w.BlinkDetails.IsExpanded=true;
+        await Until(()=>w.LaneRates.Text.Contains("手掌") && !w.LaneRates.Text.Contains("测量中") &&
+            w.LaneRates.Text.Contains("帧/秒"),"all inference completion rates");
+        Mark("observed wrist throughput on synthetic input "+w.LaneRates.Text.Replace("\n"," | "));
+        Page("wrist-rates");
+        w.BlinkDetails.IsExpanded=false;
+        await Follow(7,"wrist-absent",r=>runtime.Session?.Face?.Data.Seen==false && r.Left.Target.Weight<.01f && r.Right.Target.Weight<.01f);
+        Mark("real CPU generated crop, continuous wrist, approach chin, face cover, reflection, release and both");
         // Reframe the same synthetic input to include both elbows and wrists.
         // Go back through the real controls and calibrate a second time.
         Volatile.Write(ref stimulus,8);
@@ -461,6 +548,24 @@ public partial class App
         Mark("pause, camera release and restart");
         await ToggleAsync();
         int before=opens;
+        var savedFull=runtime.Prefs;
+        runtime.Save(savedFull with { Mode=TrackingMode.Raise });
+        UpdateMenu();
+        wristMode.PerformClick();
+        Check(runtime.Prefs.Mode==TrackingMode.Wrist && opens==before && runtime.Session==null,"near switch must not open camera");
+        using(var changed=new Runtime(runtime.DataPath))
+            Check(changed.Prefs.Mode==TrackingMode.Wrist && changed.Prefs.Zero==savedFull.Zero,"wrist switch saved calibration");
+        await ToggleAsync();
+        var liveSession=runtime.Session;
+        Check(liveSession?.PalmState.Ready==true,"saved wrist mode opens three lanes");
+        wristMode.PerformClick();
+        Check(runtime.Prefs.Mode==TrackingMode.Raise && runtime.Session==liveSession && opens==before+1,
+            "wrist switch must reuse session");
+        await ToggleAsync();
+        runtime.Save(savedFull);
+        UpdateMenu();
+        before=opens;
+        Mark("tray switches preset and wrist modes without opening or replacing camera, preserves profile on restart");
         var previousRuntime=runtime;
         runtime=new Runtime(previousRuntime.DataPath) {
             Cameras=previousRuntime.Cameras,CameraFactory=previousRuntime.CameraFactory };
@@ -538,7 +643,18 @@ public partial class App
                 using var both=Synthetic.Draw(height:342,nearHands:3,palmOffset:116);
                 using var lowered=Synthetic.Draw(height:342,nearHands:3,palmOffset:127,wristY:291);
                 using var eyes=Synthetic.Draw(height:600,shut:1);
-                VideoFrame[] sequence=[neutral,open,round,wide,closed,purse,left,blank,full,shrug,right,both,lowered,eyes];
+                VideoFrame Wrist(int x,int y)=>Synthetic.Draw(height:342,nearHands:1,palmOffset:x,wristY:y,foreground:true);
+                using var side=Wrist(146,180);
+                using var up=Wrist(135,130);
+                using var middle=Wrist(125,195);
+                using var down=Wrist(120,256);
+                using var toward=Wrist(68,265);
+                using var chin=Synthetic.Draw(height:342,nearHands:1,palmOffset:42,wristY:270,foreground:true,
+                    handRoll:-1.25f,curl:.35f);
+                using var lift=Wrist(38,216);
+                using var cover=Wrist(22,171);
+                VideoFrame[] sequence=[neutral,open,round,wide,closed,purse,left,blank,full,shrug,right,both,lowered,eyes,
+                    side,up,middle,down,toward,chin,lift,cover];
                 try
                 {
                     while(!ct.IsCancellationRequested)

@@ -1,0 +1,27 @@
+hwloc/linux: failed to find sysfs cpu topology directory, aborting linux discovery.
+Face requested=CPU actual=CPU target=30Hz
+Pose requested=CPU actual=CPU target=15Hz
+Palm requested=CPU actual=CPU target=30Hz
+time=0ms offered=1 hits=0,0,0,0,0,0,0,0 wrong=0 RSS=273MiB
+time=60024ms offered=1667 hits=5,5,5,5,5,5,5,5 wrong=0 RSS=305MiB
+time=120017ms offered=3331 hits=10,10,10,10,10,10,10,10 wrong=0 RSS=307MiB
+time=180012ms offered=4983 hits=15,15,15,15,15,15,15,15 wrong=0 RSS=300MiB
+time=240020ms offered=6640 hits=20,20,20,20,20,20,20,20 wrong=0 RSS=301MiB
+time=300028ms offered=8301 hits=25,25,25,25,25,25,25,25 wrong=0 RSS=300MiB
+time=360024ms offered=9965 hits=30,30,30,30,30,30,30,30 wrong=0 RSS=296MiB
+time=420028ms offered=11629 hits=35,35,35,35,35,35,35,35 wrong=0 RSS=295MiB
+time=480009ms offered=13291 hits=40,40,40,40,40,40,40,40 wrong=0 RSS=295MiB
+time=540025ms offered=14956 hits=45,45,45,45,45,45,45,45 wrong=0 RSS=295MiB
+Face CPU: observed=16226 rate=27.0Hz infer p50/p95=11.3/22.7ms age p50/p95=36/36ms
+Pose CPU: observed=7745 rate=12.9Hz infer p50/p95=72.6/100.6ms age p50/p95=108/180ms
+Palm CPU: observed=16347 rate=27.2Hz infer p50/p95=8.4/19.6ms age p50/p95=36/36ms
+rest 50/50 phase completion max=672ms
+side 50/50 phase completion max=244ms
+lower 50/50 phase completion max=682ms
+chin 50/50 phase completion max=657ms
+cover 50/50 phase completion max=624ms
+cross 50/50 phase completion max=611ms
+release 50/50 phase completion max=639ms
+both 50/50 phase completion max=298ms
+elapsed=600.06s offered=16570 wrongSide=0
+PASS real-time generated 640x342, no sensor or recording

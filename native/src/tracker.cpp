@@ -10,6 +10,7 @@
 
 using namespace yz;
 namespace fs=std::filesystem;
+static_assert(sizeof(yz_motion_sample)==200 && offsetof(yz_motion_sample,geometry)==152);
 static_assert(sizeof(yz_result)==120 && offsetof(yz_result,nose)==36);
 static_assert(sizeof(yz_sample)==152 && offsetof(yz_sample,lips)==120);
 
@@ -102,12 +103,12 @@ struct yz_engine {
         }
     }
 
-    void run(const Frame& f,yz_result& o,yz_lips& lips) {
+    void run(const Frame& f,yz_result& o,yz_lips& lips,yz_features& extra) {
         const auto image=Square::fit(f);
         if (kind==YUZU_PALM) {
             sample<192,false>(f,image,primary.input(),0,1.f/255,0);
             primary.infer();
-            palms(primary.output(0),primary.output(1),f,o);
+            palms(primary.output(0),primary.output(1),f,o,extra);
             return;
         }
         if (kind==YUZU_POSE) {
@@ -148,6 +149,9 @@ struct yz_engine {
         };
         float opening=length(13,14)/std::max(1.f,length(61,291));
         found.jaw=std::max(found.jaw,unit((opening-.025f)*1.65f));
+        extra.chin=point(landmarks[152],flag,f);
+        float width=length(234,454);
+        if(width>=8 && width<=std::max(f.w,f.h)*1.5f) extra.face_width=width;
         found.confidence=flag;
         found.present=1;
         o=found;
@@ -181,15 +185,27 @@ int yz_create(uint32_t abi,int kind,const char* device,const char* path,yz_engin
     });
 }
 uint32_t yz_sample_bytes() { return sizeof(yz_sample); }
-int yz_run_with_lips(yz_engine* handle,const uint8_t* data,uint32_t bytes,int w,int h,int stride,
-                     yz_sample* result,uint32_t size,char* msg,uint32_t cap) {
+uint32_t yz_motion_bytes() { return sizeof(yz_motion_sample); }
+int yz_run_motion(yz_engine* handle,const uint8_t* data,uint32_t bytes,int w,int h,int stride,
+                  yz_motion_sample* result,uint32_t size,char* msg,uint32_t cap) {
     return guarded(msg,cap,[&]{
-        check(result && size==sizeof(yz_sample),"result layout mismatch");
+        check(result && size==sizeof(yz_motion_sample),"result layout mismatch");
         *result={};
         check(handle && data && w>0 && h>0 && w<=8192 && h<=8192 && stride>=4*w &&
               uint64_t(h-1)*stride+uint64_t(w)*4<=bytes,"invalid BGRA frame");
-        handle->run({data,w,h,stride},result->tracking,result->lips);
+        handle->run({data,w,h,stride},result->input.tracking,result->input.lips,result->geometry);
     });
+}
+int yz_run_with_lips(yz_engine* handle,const uint8_t* data,uint32_t bytes,int w,int h,int stride,
+                     yz_sample* result,uint32_t size,char* msg,uint32_t cap) {
+    if (!result || size!=sizeof(yz_sample)) {
+        write_text(msg,cap,"result layout mismatch");
+        return 1;
+    }
+    yz_motion_sample extended{};
+    int status=yz_run_motion(handle,data,bytes,w,h,stride,&extended,sizeof(extended),msg,cap);
+    *result=extended.input;
+    return status;
 }
 int yz_run(yz_engine* handle,const uint8_t* data,uint32_t bytes,int w,int h,int stride,
            yz_result* result,uint32_t size,char* msg,uint32_t cap) {

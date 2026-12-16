@@ -14,7 +14,7 @@
 
 ## 近景手掌检测
 
-随应用提供 Google MediaPipe [Palm Detection Lite](https://storage.googleapis.com/mediapipe-assets/palm_detection_lite.tflite)，未修改的模型为 1,985,440 字节，SHA-256 为 `e9a4aaddf90dda56a87235303cf00e4c2d3fb28725f68fd88772997dac905c18`。许可依据为 Google [Hand Tracking Lite / Full 模型卡](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Hand%20Tracking%20%28Lite_Full%29%20with%20Fairness%20Oct%202021.pdf)，适用 [Apache 2.0](docs/Apache-2.0.txt)。参照 [Google 检测接口](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/modules/palm_detection/palm_detection_cpu.pbtxt) 独立实现 OpenVINO 输入、锚框与腕点解码。未打包手指关键点网络。模型只提供手掌位置，手臂归属由应用结合其他观测与时间连续性判定。
+随应用提供 Google MediaPipe [Palm Detection Lite](https://storage.googleapis.com/mediapipe-assets/palm_detection_lite.tflite)，未修改的模型为 1,985,440 字节，SHA-256 为 `e9a4aaddf90dda56a87235303cf00e4c2d3fb28725f68fd88772997dac905c18`。许可依据为 Google [Hand Tracking Lite / Full 模型卡](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Hand%20Tracking%20%28Lite_Full%29%20with%20Fairness%20Oct%202021.pdf)，适用 [Apache 2.0](docs/Apache-2.0.txt)。参照 [Google 检测接口](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/modules/palm_detection/palm_detection_cpu.pbtxt) 独立实现 OpenVINO 输入、锚框与腕点解码。未打包手指关键点网络。使用原模型返回的腕点、指根方向和框大小，手臂归属由应用结合其他观测与时间连续性判定。未使用或再分发其他手部权重。
 
 ## 上半身模型
 

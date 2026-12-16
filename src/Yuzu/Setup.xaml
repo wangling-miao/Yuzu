@@ -153,8 +153,11 @@
               <Button x:Name="CalibrateBlink" Content="校准闭眼" Click="BeginBlink" Padding="11,5" Margin="0,0,9,0"/>
               <TextBlock x:Name="BlinkInfo" Style="{StaticResource Copy}" FontSize="13" VerticalAlignment="Center" Text="眨眼太浅时试试"/>
             </WrapPanel>
-            <Expander x:Name="BlinkDetails" Header="眨眼详情" Margin="0,0,0,6">
-              <TextBlock x:Name="BlinkSignals" FontSize="13" Style="{StaticResource Copy}"/>
+            <Expander x:Name="BlinkDetails" Header="跟踪与眨眼详情" Margin="0,0,0,6">
+              <StackPanel>
+                <TextBlock x:Name="BlinkSignals" FontSize="13" Style="{StaticResource Copy}"/>
+                <TextBlock x:Name="LaneRates" FontSize="13" Style="{StaticResource Copy}"/>
+              </StackPanel>
             </Expander>
             <CheckBox x:Name="AutoStart" Margin="0,4" Content="下次打开 Yuzu 时自动开启摄像头"/>
             <CheckBox x:Name="StayOnTop" Margin="0,4" Content="桌宠置顶"/>
@@ -179,7 +182,7 @@
     <DockPanel Grid.Row="4" Margin="0,19,0,0">
       <Button x:Name="Next" DockPanel.Dock="Right" Style="{StaticResource ActionButton}" Click="GoNext" IsDefault="True"/>
       <Button x:Name="Previous" DockPanel.Dock="Right" Click="Back" Content="上一步" Margin="0,0,10,0" Padding="15,7"/>
-      <Button x:Name="TryDemo" Click="Demo" Padding="13,7" HorizontalAlignment="Left" Content="离线演示" ToolTip="播放 8 秒演示，不打开摄像头"/>
+      <Button x:Name="TryDemo" Click="Demo" Padding="13,7" HorizontalAlignment="Left" Content="离线演示" ToolTip="播放 13 秒演示，不打开摄像头"/>
     </DockPanel>
   </Grid>
   </Border>

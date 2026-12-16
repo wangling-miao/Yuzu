@@ -20,7 +20,7 @@ public sealed record Part(int Node, Vector3[] Positions, int[] Triangles, Surfac
 
 // Everything here uses right-handed glTF coordinates, +Y up, +Z toward the
 // viewer. System.Numerics transforms row vectors, so child precedes parent.
-public sealed class Avatar
+public sealed partial class Avatar
 {
     public string Title { get; }
     public Part[] Parts { get; }
@@ -100,6 +100,7 @@ public sealed class Avatar
         float low=shoulders.Y-.55f*Span;
         Height=(top-low)*1.055f;
         Centre=new(shoulders.X,low+Height*.5f,shoulders.Z);
+        marks=Measure(shoulders);
         Apply(Rig.Neutral);
     }
 
@@ -121,13 +122,27 @@ public sealed class Avatar
         Vector3 a=Bind(upper), b=Bind(lower), c=Bind(hand);
         var lift=new Vector3(0,Span*arm.Lift*.72f,0);
         if (bones.TryGetValue(side+"Shoulder",out int shoulder)) delta[shoulder]=Matrix4x4.CreateTranslation(lift);
-        var rotation=Turn(b-a,Direction(arm.Upper,arm.Reach*.75f));
+        var up=Direction(arm.Upper,arm.Reach*.75f);
+        var low=Direction(arm.Lower,.08f+arm.Reach);
+        var palm=Matrix4x4.Identity;
+        float rotationWeight=0;
+        if(arm.Target.Weight>0)
+            Aim(side=="left"?1:-1,arm.Target,a+lift,(b-a).Length(),(c-b).Length(),ref up,ref low,out palm,out rotationWeight);
+        var rotation=Turn(b-a,up);
         var upperMotion=Matrix4x4.CreateTranslation(-a)*rotation*Matrix4x4.CreateTranslation(a+lift);
         delta[bones[upper]]=upperMotion;
         Vector3 elbow=Vector3.Transform(b,upperMotion);
         var rotated=Vector3.TransformNormal(c-b,rotation);
-        var foreRotation=rotation*Turn(rotated,Direction(arm.Lower,.08f+arm.Reach));
-        delta[bones[hand]]=delta[bones[lower]]=Matrix4x4.CreateTranslation(-b)*foreRotation*Matrix4x4.CreateTranslation(elbow);
+        var foreRotation=rotation*Turn(rotated,low);
+        var fore=Matrix4x4.CreateTranslation(-b)*foreRotation*Matrix4x4.CreateTranslation(elbow);
+        delta[bones[hand]]=delta[bones[lower]]=fore;
+        if(rotationWeight>0)
+        {
+            var wrist=Vector3.Transform(c,fore);
+            var rot=Quaternion.Slerp(Quaternion.CreateFromRotationMatrix(foreRotation),
+                Quaternion.CreateFromRotationMatrix(palm),rotationWeight);
+            delta[bones[hand]]=Matrix4x4.CreateTranslation(-c)*Matrix4x4.CreateFromQuaternion(rot)*Matrix4x4.CreateTranslation(wrist);
+        }
     }
 
     public void Apply(Rig rig)

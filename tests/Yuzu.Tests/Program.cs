@@ -163,6 +163,7 @@ static void CheckCpu(string models,string characters)
     using var face = new NativeProcessor(Pipeline.Face,Backend.CPU,models);
     using var body = new NativeProcessor(Pipeline.Pose,Backend.CPU,Path.Combine(models,ModelStore.PoseName));
     Require(face.Actual.StartsWith("CPU") && body.Actual.StartsWith("CPU"),"execution device");
+    HeadTests.Generated(face);
     using var neutral=Synthetic.Draw();
     using var raised=Synthetic.Draw(1,1,1);
     using var tilt=Synthetic.Draw(1,0,1,.2f);
@@ -230,7 +231,7 @@ static void CheckCpu(string models,string characters)
     Console.WriteLine("PASS actual C# ABI -> C++ -> five CPU networks -> rig -> tracking loss");
 }
 
-static async Task CheckSession()
+static async Task CheckSession(string modelRoot)
 {
     var fake=new FakeCamera();
     var s=new CaptureSession(fake) { ShowPreview=true };
@@ -257,13 +258,29 @@ static async Task CheckSession()
     var prefs=new Preferences { Mode=TrackingMode.Raise,Face=Backend.NPU,Pose=Backend.NPU };
     await recovered.EnableAsync(prefs,(kind,device)=>
         kind==Pipeline.Palm && device==Backend.CPU?throw new InvalidOperationException("palm unavailable"):new FakeProcessor(false));
-    Require(recovered.BothReady && !recovered.ReadyFor(TrackingMode.Raise) &&
+    Require(recovered.BothReady && !recovered.ReadyFor(TrackingMode.Raise) && !recovered.ReadyFor(TrackingMode.Wrist) &&
         recovered.PalmState.Error!.Contains("palm unavailable"),"palm compilation failure cannot claim ready");
     await recovered.EnableAsync(prefs with {Mode=TrackingMode.Face},(kind,device)=>
         kind!=Pipeline.Face?throw new InvalidOperationException("unexpected processor"):new FakeProcessor(false));
     Require(recovered.ReadyFor(TrackingMode.Face) && !recovered.BothReady && recovered.PoseState.Error==null &&
         recovered.PalmState.Error==null && !recovered.PalmState.Ready,"face only requires no body or palm");
     Console.WriteLine("PASS independent palm failure and explicit face-only mode");
+    if(!NativeProcessor.Probe().Contains("\nNPU",StringComparison.OrdinalIgnoreCase))
+    {
+        var files=new Installed(modelRoot,Path.Combine(modelRoot,ModelStore.PoseName),
+            Path.Combine(modelRoot,ModelStore.Palm.Files.Keys.Single()));
+        var near=prefs with { Mode=TrackingMode.Wrist };
+        await recovered.EnableAsync(near,(kind,device)=>new NativeProcessor(kind,device,files.PathFor(kind)));
+        Require(!recovered.ReadyFor(near.Mode) && !recovered.FaceState.Ready && !recovered.PoseState.Ready &&
+            recovered.FaceState.Error?.Contains("NPU")==true && recovered.PoseState.Error?.Contains("NPU")==true &&
+            recovered.PalmState is { Ready:true } && recovered.PalmState.Actual.StartsWith("CPU"),
+            "absent NPU must not fall back during wrist startup");
+        await recovered.EnableAsync(near with { Face=Backend.CPU,Pose=Backend.CPU },
+            (kind,device)=>new NativeProcessor(kind,device,files.PathFor(kind)));
+        Require(recovered.ReadyFor(near.Mode) && recovered.FaceState.Actual.StartsWith("CPU") &&
+            recovered.PoseState.Actual.StartsWith("CPU"),"explicit retry on both CPU pipelines");
+        Console.WriteLine("PASS actual OpenVINO wrist startup without NPU, independent CPU palm, explicit full CPU retry");
+    }
     foreach (Exception e in new Exception[]{new UnauthorizedAccessException(),new COMException("busy",unchecked((int)0x80070020)),new IOException("no device")})
     {
         var camera=new FakeCamera(e);
@@ -298,7 +315,17 @@ static async Task CheckInstall(string models,string temp)
     var updated=old with { Mode=TrackingMode.Raise,Zero=old.Zero with { ClosedL=.64f,ClosedR=.51f } };
     updated.Save(file);
     Require(Preferences.Load(file)==updated,"new calibration fields persist");
-    Console.WriteLine("PASS 0.2 settings, old mirror preserved, raised hands and closed-eye settings restart");
+    File.WriteAllText(file,"""{"Version":1,"Complete":true,"CameraId":"usb-B","Mode":1,"Face":1,"Pose":1,"Mirror":false,"PreviewMirror":true,"StartTracking":false,"AvatarPath":"角色.glb","Zero":{"ClosedL":0.60,"ClosedR":0.55,"ElbowsCalibrated":false}}""");
+    var legacy=Preferences.Load(file);
+    Require(legacy.Usable && legacy.Mode==TrackingMode.Raise && legacy.Zero.FaceScale==.6f &&
+        legacy.Zero.ChinDrop==.49f && !legacy.Zero.ShouldersCalibrated &&
+        legacy.Face==Backend.NPU && legacy.Pose==Backend.NPU && !legacy.StartTracking && !legacy.Mirror &&
+        legacy.PreviewMirror && legacy.AvatarPath=="角色.glb","upgrade from existing 0.3.0 settings");
+    var wrist=legacy with {Mode=TrackingMode.Wrist,Zero=legacy.Zero with { FaceScale=.58f,ChinDrop=.45f,ShouldersCalibrated=true }};
+    wrist.Save(file);
+    Require(Preferences.Load(file)==wrist && CaptureSession.PalmRate(wrist)==30 &&
+        CaptureSession.PalmRate(legacy)==15,"preserve wrist mode and calibration after restart");
+    Console.WriteLine("PASS 0.2 and 0.3 settings, old mirror, external path, NPU, closed eyes, gesture and wrist settings restart");
     File.WriteAllText(file,"{");
     Require(!Preferences.Load(file).Complete,"broken preferences restart");
     using var http=new HttpClient(new TestTransport(Path.Combine(models,ModelStore.PoseName)));
@@ -318,7 +345,7 @@ static async Task CheckInstall(string models,string temp)
     foreach(var name in ModelStore.Face.Files.Keys) File.Copy(Path.Combine(models,name),Path.Combine(lean,name));
     var optional=new ModelStore(lean,temp,http);
     Require(optional.Inspect().ReadyFor(TrackingMode.Full) && optional.Inspect().ReadyFor(TrackingMode.Face) &&
-        !optional.Inspect().ReadyFor(TrackingMode.Raise),"missing palm affects near mode alone");
+        !optional.Inspect().ReadyFor(TrackingMode.Raise) && !optional.Inspect().ReadyFor(TrackingMode.Wrist),"missing palm affects near mode alone");
     using(var source=File.OpenRead(Path.Combine(models,ModelStore.Palm.Files.Keys.Single())))
         await optional.ImportAsync(ModelStore.Palm,source,null,default);
     Require(optional.Inspect().ReadyFor(TrackingMode.Raise),"offline repair of optional palm detector");
@@ -328,6 +355,30 @@ static async Task CheckInstall(string models,string temp)
     Console.WriteLine("PASS first run, restart, HTTP failure, digest failure, retry, tamper detection");
 }
 
+if(args is [var wrDir,"--soak-wrist",var wrSeconds,var device])
+{
+    await WristReplay.Run(wrDir,int.Parse(wrSeconds),Enum.Parse<Backend>(device));
+    return;
+}
+if(args is ["--hand-pixels",var handDir])
+{
+    using var fp=new NativeProcessor(Pipeline.Face,Backend.CPU,handDir);
+    using var pp=new NativeProcessor(Pipeline.Pose,Backend.CPU,Path.Combine(handDir,ModelStore.PoseName));
+    Gestures.Pixels(handDir,fp,pp,new());
+    return;
+}
+if(args is ["--wrists",var examples])
+{
+    WristTests.Controlled(examples);
+    return;
+}
+if(args is ["--head",var headDir])
+{
+    HeadTests.Controlled();
+    using var processor=new NativeProcessor(Pipeline.Face,Backend.CPU,headDir);
+    HeadTests.Generated(processor);
+    return;
+}
 if (args is ["--blender",var glb])
 {
     Integration.Blender(glb);
@@ -353,11 +404,13 @@ string tmp=Directory.CreateTempSubdirectory("yuzu-test-").FullName;
 try
 {
     CheckMotion();
+    HeadTests.Controlled();
+    WristTests.Controlled(args[1]);
     Gestures.Controlled();
     CheckAvatar(Path.Combine(args[1],"Mint.glb"),false);
     CheckAvatar(Path.Combine(args[1],"Orbit.glb"),true);
     Integration.Variants(args[1],tmp);
-    await CheckSession();
+    await CheckSession(args[0]);
     await CheckInstall(args[0],tmp);
     CheckCpu(args[0],args[1]);
 }

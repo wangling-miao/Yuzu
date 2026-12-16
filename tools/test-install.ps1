@@ -189,7 +189,7 @@ Confirm-Uninstalled
 Wait-Test { !(Test-Path $root) } 'empty program folder removed' | Out-Null
 Confirm-Test (!(Test-Path $settings)) 'fresh uninstall left no installed directory or completed profile'
 
-# First installer release. Use the same installer script and full payload under
+# Use the same installer script and full payload under
 # a lower, never-published test version. Replace one owned file to prove upgrade.
 Assert-Exit (Start-Program $Older @('/S')) 'install private test baseline silently'
 Confirm-Install '0.2.99'
@@ -200,7 +200,8 @@ Set-Content $cache 'test model cache'
 Set-Content $unrelated 'another application'
 @{
     Version=1; Complete=$true; CameraId='synthetic-ci'; StartTracking=$false; AvatarPath=$external
-    Mirror=$true; Size=1.25; Topmost=$false
+    Mirror=$false; PreviewMirror=$true; Size=1.25; Topmost=$false; Mode=1
+    Zero=@{ ClosedL=0.67; ClosedR=0.63; ElbowsCalibrated=$false }
 } | ConvertTo-Json | Set-Content -Path $settings -Encoding utf8NoBOM
 $kept=@{}
 foreach ($path in $settings,$external,$foreign,$cache,$unrelated) { $kept[$path]=(Get-FileHash $path).Hash }

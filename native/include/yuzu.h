@@ -38,6 +38,13 @@ typedef struct yz_lips {
 } yz_lips;
 typedef struct yz_sample { yz_result tracking; yz_lips lips; } yz_sample;
 
+// Additional geometry in the original image's pixels. Face and palms occupy
+// separate lanes. Shapes follow the unordered wrist slots, never handedness.
+// middle is palm landmark 2 (middle finger base), size is detector box side.
+typedef struct yz_palm_shape { yz_point middle; float size; } yz_palm_shape;
+typedef struct yz_features { yz_point chin; float face_width; yz_palm_shape first, second; } yz_features;
+typedef struct yz_motion_sample { yz_sample input; yz_features geometry; } yz_motion_sample;
+
 // Status = 0 for success (including absence); nonzero for error. All text UTF-8.
 // The caller owns all buffers. A handle is single-threaded, including destruction.
 // face path is a directory containing the 3 models; pose path is one ONNX file.
@@ -53,6 +60,10 @@ YUZU_API uint32_t yz_sample_bytes(void);
 YUZU_API int yz_run_with_lips(yz_engine* handle, const uint8_t* bgra, uint32_t bytes,
                               int width, int height, int stride, yz_sample* result,
                               uint32_t result_bytes, char* message, uint32_t capacity);
+YUZU_API uint32_t yz_motion_bytes(void);
+YUZU_API int yz_run_motion(yz_engine* handle, const uint8_t* bgra, uint32_t bytes,
+                           int width, int height, int stride, yz_motion_sample* result,
+                           uint32_t result_bytes, char* message, uint32_t capacity);
 YUZU_API void yz_destroy(yz_engine* handle);
 
 #ifdef __cplusplus

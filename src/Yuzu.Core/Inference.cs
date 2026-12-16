@@ -21,16 +21,24 @@ public readonly record struct LipInput(float Funnel, float Pucker, float Stretch
                                        float Close, float Press, float Width, float Gap);
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
+public readonly record struct PalmShape(Joint Middle, float Size);
+
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+public readonly record struct Features(Joint Chin, float FaceWidth, PalmShape First, PalmShape Second);
+
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
 public struct Observation
 {
     public uint Present;
     public float Confidence, Yaw, Pitch, Roll, BlinkLeft, BlinkRight, Jaw, Smile;
     public Joint Nose, ShoulderL, ShoulderR, ElbowL, ElbowR, WristL, WristR;
     public LipInput Lips;
+    public Features Geometry;
     public readonly bool Seen => Present == 1 && Confidence >= .45f;
 }
 
-public sealed record Sample(Observation Data, long Time, double Milliseconds = 0, int Width = 0, int Height = 0)
+public sealed record Sample(Observation Data, long Time, double Milliseconds = 0, int Width = 0, int Height = 0,
+                            double RateHz = 0)
 {
     // Width==0 is reserved for coordinate-only test inputs.
     public bool Contains(Joint point,float minScore=.55f) => point.Visible && point.Score>=minScore &&
@@ -71,7 +79,9 @@ public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProces
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     static extern uint yz_sample_bytes();
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
-    static extern int yz_run_with_lips(NativeProcessor engine, byte[] bgra, uint bytes, int width, int height, int stride,
+    static extern uint yz_motion_bytes();
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    static extern int yz_run_motion(NativeProcessor engine, byte[] bgra, uint bytes, int width, int height, int stride,
         out Observation result, uint size, [Out] byte[] message, uint capacity);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     static extern void yz_destroy(IntPtr engine);
@@ -79,7 +89,8 @@ public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProces
     static string Decode(byte[] bytes) => Encoding.UTF8.GetString(bytes.AsSpan(0, Array.IndexOf(bytes, (byte)0)));
     static void CheckAbi()
     {
-        if (yz_abi() != Abi || yz_sample_bytes()!=152 || Marshal.SizeOf<Observation>() != 152 ||
+        if (yz_abi() != Abi || yz_sample_bytes()!=152 || yz_motion_bytes()!=200 || Marshal.SizeOf<Observation>() != 200 ||
+            Marshal.OffsetOf<Observation>(nameof(Observation.Geometry)).ToInt32()!=152 ||
             Marshal.OffsetOf<Observation>(nameof(Observation.Lips)).ToInt32() != 120 ||
             Marshal.OffsetOf<Observation>(nameof(Observation.Nose)).ToInt32() != 36)
             throw new InvalidDataException("推理库与程序版本不匹配，请重新完整解压。");
@@ -103,7 +114,7 @@ public sealed class NativeProcessor : SafeHandleZeroOrMinusOneIsInvalid, IProces
 
     public Observation Infer(VideoFrame frame)
     {
-        if (yz_run_with_lips(this, frame.Bytes, (uint)frame.ByteCount, frame.Width, frame.Height, frame.Stride,
+        if (yz_run_motion(this, frame.Bytes, (uint)frame.ByteCount, frame.Width, frame.Height, frame.Stride,
             out var output, (uint)Marshal.SizeOf<Observation>(), message, Capacity) != 0)
             throw new InvalidOperationException(Decode(message));
         return output;
@@ -156,7 +167,8 @@ public sealed class InferenceLane : IAsyncDisposable
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true },
         static dropped => dropped.Dispose());
     readonly Task worker;
-    readonly int period;
+    volatile int period;
+    public void SetRate(int rate)=>period=1000/Math.Clamp(rate,1,60);
     long next;
     volatile bool closed;
     volatile Sample? latest;
@@ -172,6 +184,11 @@ public sealed class InferenceLane : IAsyncDisposable
         {
             try
             {
+                // Throughput is measured at completion, not inferred from
+                // latency or the configured cap. Store counters only.
+                long interval=0;
+                int completed=0;
+                double hz=0;
                 await foreach (var frame in pending.Reader.ReadAllAsync().ConfigureAwait(false))
                 {
                     using (frame)
@@ -179,8 +196,21 @@ public sealed class InferenceLane : IAsyncDisposable
                         if (closed) continue;
                         var start = System.Diagnostics.Stopwatch.GetTimestamp();
                         var observation = processor.Infer(frame);
+                        long ended=System.Diagnostics.Stopwatch.GetTimestamp();
+                        if(interval==0) interval=ended;
+                        else
+                        {
+                            completed++;
+                            double elapsed=System.Diagnostics.Stopwatch.GetElapsedTime(interval,ended).TotalSeconds;
+                            if(elapsed>=1.25)
+                            {
+                                hz=completed/elapsed;
+                                interval=ended;
+                                completed=0;
+                            }
+                        }
                         latest = new(observation, frame.Time,
-                            System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds,frame.Width,frame.Height);
+                            System.Diagnostics.Stopwatch.GetElapsedTime(start,ended).TotalMilliseconds,frame.Width,frame.Height,hz);
                     }
                 }
             }

@@ -16,6 +16,7 @@ public partial class App : Application
     long demoStart=-1;
     readonly Forms.ToolStripMenuItem pass=new("鼠标穿透");
     readonly Forms.ToolStripMenuItem mirrorMotion=new("像镜子一样跟随");
+    readonly Forms.ToolStripMenuItem wristMode=new("改用手腕跟随");
     readonly Forms.ToolStripMenuItem pin=new("桌宠置顶");
     readonly Forms.ToolStripMenuItem leave=new("退出 Yuzu");
     Forms.NotifyIcon? tray;
@@ -86,6 +87,17 @@ public partial class App : Application
         menu.Items.Add(status);
         menu.Items.Add(capture);
         capture.Click+=async (_,_)=>await ToggleAsync();
+        menu.Items.Add(wristMode);
+        wristMode.Click+=(_,_)=>{
+            var prefs=runtime.Prefs;
+            if(switching || exiting || wizard!=null || !prefs.Usable || !prefs.Mode.UsesPalm()) return;
+            var selected=prefs.Mode==TrackingMode.Wrist?TrackingMode.Raise:TrackingMode.Wrist;
+            var updated=prefs with { Mode=selected };
+            runtime.Session?.AdjustPalmRate(updated);
+            Remember(updated);
+            UpdateMenu();
+            Notify(selected==TrackingMode.Wrist?"已切换到手腕跟随。从脸旁举起手，再慢慢移到下巴。":"已切换到举手模式。举起手或放下试试。");
+        };
         menu.Items.Add("重新运行设置向导",null,async (_,_)=>await ConfigureAsync());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("导入角色…",null,(_,_)=>Import());
@@ -129,9 +141,12 @@ public partial class App : Application
         var mode=runtime.Prefs.Mode;
         status.Text=s==null?"摄像头已关闭":!s.ReadyFor(mode)?"准备跟踪…":mode switch {
             TrackingMode.Face=>$"面部 {s.FaceState.Actual}",
-            TrackingMode.Raise=>$"面部 {s.FaceState.Actual} · 上半身 {s.PoseState.Actual} · 手掌 {s.PalmState.Actual}",
+            TrackingMode.Raise or TrackingMode.Wrist=>$"{(mode==TrackingMode.Wrist?"手腕跟随":"举手模式")} · 面部 {s.FaceState.Actual} · 上半身 {s.PoseState.Actual} · 手掌 {s.PalmState.Actual}",
             _=>$"面部 {s.FaceState.Actual} · 上半身 {s.PoseState.Actual}"
         };
+        wristMode.Available=runtime.Prefs.Usable && mode.UsesPalm();
+        wristMode.Enabled=active;
+        wristMode.Text=mode==TrackingMode.Wrist?"改用举手模式":"改用手腕跟随";
         mirrorMotion.Checked=runtime.Prefs.Mirror;
         mirrorMotion.Enabled=active;
         capture.Text=s!=null?"暂停并关闭摄像头":"打开摄像头";
@@ -275,7 +290,7 @@ public partial class App : Application
             catch(Exception e) { throw new InvalidOperationException(CameraErrors.Describe(e),e); }
             await runtime.TrackAsync(prefs,exit.Token);
             if(prefs.Mode==TrackingMode.Full && !prefs.Zero.ElbowsCalibrated)
-                Notify("双臂还没有校准。请重新运行设置向导，近景可选举手模式。");
+                Notify("双臂还没有校准。请重新运行设置向导，近景可选手腕跟随。");
         }
         catch(Exception ex)
         {

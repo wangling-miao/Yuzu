@@ -46,7 +46,7 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
     public DeviceState PoseState => pose?.State ?? poseInit;
     public bool BothReady => FaceState.Ready && PoseState.Ready;
     public bool ReadyFor(TrackingMode mode) => FaceState.Ready && (mode==TrackingMode.Face ||
-        PoseState.Ready && (mode!=TrackingMode.Raise || PalmState.Ready));
+        PoseState.Ready && (!mode.UsesPalm() || PalmState.Ready));
     public long LastFrame => Interlocked.Read(ref lastFrame);
     public string? Problem(long now) => Volatile.Read(ref fault) ??
         (LastFrame >= 0 && now-LastFrame > 3200 ? "摄像头画面已中断。请检查连接后重试。" : null);
@@ -97,6 +97,13 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
         await first.Task.WaitAsync(TimeSpan.FromSeconds(6),linked.Token);
     }
 
+    public static int PalmRate(Preferences prefs)=>prefs.Mode==TrackingMode.Wrist
+        ? Math.Clamp(prefs.FaceRate,10,30) : Math.Min(15,prefs.PoseRate);
+
+    public void AdjustPalmRate(Preferences prefs)
+    {
+        if(prefs.Mode.UsesPalm()) palm?.SetRate(PalmRate(prefs));
+    }
     public async Task EnableAsync(Preferences prefs, Func<Pipeline,Backend,IProcessor> factory)
     {
         await DisableAsync();
@@ -131,7 +138,7 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
         }
         await Task.WhenAll(Start(Pipeline.Face,prefs.Face,prefs.FaceRate),
             prefs.Mode!=TrackingMode.Face?Start(Pipeline.Pose,prefs.Pose,prefs.PoseRate):Task.CompletedTask,
-            prefs.Mode==TrackingMode.Raise?Start(Pipeline.Palm,Backend.CPU,Math.Min(15,prefs.PoseRate)):Task.CompletedTask);
+            prefs.Mode.UsesPalm()?Start(Pipeline.Palm,Backend.CPU,PalmRate(prefs)):Task.CompletedTask);
     }
 
     public async Task DisableAsync()

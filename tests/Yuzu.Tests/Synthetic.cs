@@ -8,7 +8,8 @@ static class Synthetic
 {
     public static VideoFrame Draw(float lift=0, float shut=0, float jaw=0, float roll=0, float? leftBlink=null, float? rightBlink=null,
                                   float mouthWidth=1, float compression=0,float smile=0, int height=480,
-                                  float rightLift=0,float shrug=0,int nearHands=0,int palmOffset=164,int wristY=170,float nod=0,bool foreground=false)
+                                  float rightLift=0,float shrug=0,int nearHands=0,int palmOffset=164,int wristY=170,float nod=0,bool foreground=false,float handScale=1,float turn=0,
+                                  float handRoll=0,float curl=0)
     {
         var f=new VideoFrame(640,height,Environment.TickCount64);
         var pixels=f.Bytes;
@@ -66,18 +67,33 @@ static class Synthetic
             {
                 if((nearHands & (side==1?1:2))==0) continue;
                 int x=320+side*palmOffset,y=wristY;
-                Segment(320+side*145,410,x,y+30,32,0x285d86);
-                Segment(x+side*2,y+51,x,y,22,0xc78765);
-                Spot(x,y-23,31,41,0xeda67d,0,.4);
-                Spot(x-side*15,y-24,13,28,0xf2b28c,side*.36,.26,.3);
-                Segment(x-side*19,y-21,x-side*48,y-55,10,0xe8a17d);
+                double scale=handScale;
+                Segment(320+side*145,410,x,y+30*scale,32*scale,0x285d86);
+                Segment(x+side*2*scale,y+51*scale,x,y,22*scale,0xc78765);
+                double tilt=side*handRoll,ct=Math.Cos(tilt),st=Math.Sin(tilt);
+                (double u,double v) Rotate(double dx,double dy)=>
+                    (x+scale*(ct*dx-st*dy),y+scale*(st*dx+ct*dy));
+                void Palm(double dx,double dy,double width,double height,int color,double angle,double shade,double feather=.06)
+                {
+                    var pt=Rotate(dx,dy);
+                    Spot(pt.u,pt.v,width*scale,height*scale,color,angle+tilt,shade,feather);
+                }
+                void Finger(double dx,double dy,double endX,double endY,double radius,int color)
+                {
+                    var a=Rotate(dx,dy);var b=Rotate(endX,endY);
+                    Segment(a.u,a.v,b.u,b.v,radius*scale,color);
+                }
+                Palm(0,-23,31,41,0xeda67d,0,.4);
+                Palm(-side*15,-24,13,28,0xf2b28c,side*.36,.26,.3);
+                Finger(-side*19,-21,-side*(48-10*curl),-55+9*curl,10,0xe8a17d);
                 for(int i=0;i<4;i++)
                 {
-                    double start=x+side*(i*14-22),end=x+side*(i*24-33);
-                    double tip=y-new double[]{99,108,102,85}[i];
-                    Segment(start,y-43,end,tip,8.4,0xf1ad88);
-                    Spot(end,tip+1,7.2,8.3,0xf4b48d,0,.28);
-                    Spot(start,y-47,8,11,0xefae8a,0,.26);
+                    double start=side*(i*14-22),end=side*(i*(24-9*curl)-33+10*curl);
+                    double tip=-new double[]{99,108,102,85}[i];
+                    tip+=(-61-tip)*curl;
+                    Finger(start,-43,end,tip,8.4,0xf1ad88);
+                    Palm(end,tip+1,7.2,8.3,0xf4b48d,0,.28);
+                    Palm(start,-47,8,11,0xefae8a,0,.26);
                 }
             }
         }
@@ -92,6 +108,11 @@ static class Synthetic
             bool baseFace=rx>55 && ry>55;
             double depth=Math.Sqrt(Math.Max(0,1-y*y/10000-x*x/5500))*51;
             if(Math.Abs(x)<13 && y>=8 && y<=27) depth+=17;
+            if(!baseFace && turn!=0)
+            {
+                x=x*Math.Cos(turn)+Math.Sin(turn)*depth;
+                rx*=Math.Max(.19,Math.Cos(turn));
+            }
             double projected=baseFace?y:y*Math.Cos(nod)+Math.Sin(nod)*depth;
             Spot(320+x*Math.Cos(roll)-projected*Math.Sin(roll),146+x*Math.Sin(roll)+projected*Math.Cos(roll),
                 rx,baseFace?ry:ry*Math.Cos(nod),color,angle+roll,shade,feather);

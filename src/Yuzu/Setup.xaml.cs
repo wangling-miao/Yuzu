@@ -38,12 +38,13 @@ public partial class Setup : Window
 
     internal Setup(Runtime host)
     {
-        runtime=host; choice=host.Prefs;
+        runtime=host;
+        choice=host.Prefs.Usable?host.Prefs:host.Prefs with { Mode=TrackingMode.Wrist };
         InitializeComponent();
         pages=[Welcome,Devices,Install,Calibrate,Finish];
         PreviewMirror.IsChecked=choice.PreviewMirror;
         MotionMirror.IsChecked=FinalMirror.IsChecked=choice.Mirror;
-        TrackingChoice.ItemsSource=LiveChoice.ItemsSource=new[]{"完整手臂 · 双肘和手腕入镜","举手模式 · 近景抬手","只跟踪脸"};
+        TrackingChoice.ItemsSource=LiveChoice.ItemsSource=new[]{"完整手臂 · 双肘和手腕入镜","举手模式 · 抬手和放下","只跟踪脸","手腕跟随 · 近景移动双手"};
         TrackingChoice.SelectedIndex=LiveChoice.SelectedIndex=(int)choice.Mode;
         RefreshGuide();
         AutoStart.IsChecked=choice.StartTracking;
@@ -350,7 +351,8 @@ public partial class Setup : Window
         await StartModelsAsync();
     });
     bool FaceOnly=>choice.Mode==TrackingMode.Face;
-    bool Near=>choice.Mode==TrackingMode.Raise;
+    bool Wrist=>choice.Mode==TrackingMode.Wrist;
+    bool Near=>choice.Mode.UsesPalm();
     bool Confirmed=>FaceOnly || Accept.IsChecked==true;
     bool Available=>installed.ReadyFor(choice.Mode);
     bool Running=>runtime.Session?.ReadyFor(choice.Mode)==true;
@@ -358,13 +360,17 @@ public partial class Setup : Window
     {
         Framing.Text=choice.Mode switch {
             TrackingMode.Full=>"把脸、双肘和手腕放进画面。正视镜头，睁眼闭嘴，双臂自然下垂。",
-            TrackingMode.Raise=>"靠近镜头也可以。请正视镜头，睁眼并轻轻闭嘴。",
+            TrackingMode.Raise=>"正视镜头，双手放下。校准后在脸旁举手，角色会跟着抬手。",
+            TrackingMode.Wrist=>"正视镜头，放松双肩。手肘可以在画面外。",
             _=>"请面向镜头，睁眼并轻轻闭嘴。手臂会保持放松。"
         };
         LiveGuide.Text=FaceOnly?
             (choice.Mirror?"向左歪头，角色会朝画面左侧歪头":"向左歪头，角色会朝画面右侧歪头"):
             (choice.Mirror?"举起左手，角色会抬起画面左侧的手":"举起左手，角色会抬起画面右侧的手");
         if(Near) LiveGuide.Text=LiveGuide.Text.Replace("举起左手","在脸旁举起左手");
+        if(Wrist) LiveGuide.Text=choice.Mirror?
+            "从脸旁举起左手，画面左手会跟着动。试着慢慢移到下巴。":
+            "从脸旁举起左手，画面右手会跟着动。试着慢慢移到下巴。";
         LeftGuide.Text="校准后，"+LiveGuide.Text;
     }
     async void ModeChanged(object sender,SelectionChangedEventArgs e)
@@ -532,7 +538,7 @@ public partial class Setup : Window
             else UpdateMessage("跟踪已暂停。请返回检查跟踪设备。",fault);
             if(step==1) CameraResult.Text="预览已停止";
             if(step==3) Tracking.Text="跟踪已暂停";
-            if(step==4) { FinalState.Text="跟踪已暂停"; MouthState.Text=""; }
+            if(step==4) { FinalState.Text="跟踪已暂停"; MouthState.Text=BlinkSignals.Text=LaneRates.Text=""; }
             Next.IsEnabled=false; calibration=null; verified=false;
             DropPreview();
             return;
@@ -547,24 +553,30 @@ public partial class Setup : Window
         int elbows=(Supported(bones.ElbowL)?1:0)+(Supported(bones.ElbowR)?1:0);
         int wrists=(Supported(bones.WristL)?1:0)+(Supported(bones.WristR)?1:0);
         bool complete=body && bones.ShoulderL.Visible && bones.ShoulderR.Visible && elbows==2 && wrists==2;
-        var left=runtime.Filter.LeftRaised;
-        var right=runtime.Filter.RightRaised;
+        var left=Wrist?runtime.Filter.LeftFollowing:runtime.Filter.LeftRaised;
+        var right=Wrist?runtime.Filter.RightFollowing:runtime.Filter.RightRaised;
         string hands=(left,right) switch {
             (true,true)=>"双手已抬起",(true,false)=>"左手已抬起",(false,true)=>"右手已抬起",_=>"把手抬到镜头里"
         };
-        string info=$"面部　{s.FaceState.Actual}　·　{(face?"跟踪中":"请面向镜头")}";
+        if(Wrist) hands=(left,right) switch {
+            (true,true)=>"双手跟随中",(true,false)=>"左手跟随中",(false,true)=>"右手跟随中",_=>"把手抬到镜头里"
+        };
+        var missing=runtime.Filter.HeadMissingMilliseconds(now);
+        string faceState=face && missing==0?"跟踪中":missing is >0 and <=190?"正在找回面部":"请面向镜头";
+        string info=$"面部　{s.FaceState.Actual}　·　{faceState}";
         if(FaceOnly) info+="　·　只跟踪脸";
         else
         {
-            string status=Near?$"举手模式　·　手掌 {s.PalmState.Actual}":
+            string status=Near?$"{(Wrist?"手腕跟随":"举手模式")}　·　手掌 {s.PalmState.Actual}":
                 complete?(step==4 && choice.Zero.ElbowsCalibrated?"手臂已校准":"双臂已入镜"):
                 "请让双肘和手腕入镜";
-            info+=$"\n上半身　{s.PoseState.Actual}　·　{status}\n手肘 {elbows} / 2    手腕 {wrists} / 2";
-            if(Near) info+="    "+(!face?"请面向镜头":step==3?"校准时请放下手":hands);
-            else if(!complete) info+="    近景可选举手模式";
+            info+=$"\n上半身　{s.PoseState.Actual}　·　{status}";
+            if(Near) info+="\n"+(step==3?"校准时请放下手":hands);
+            else info+=$"\n手肘 {elbows} / 2    手腕 {wrists} / 2"+(!complete?"    近景可选手腕跟随":"");
         }
         string timings=$"面部 {f?.Milliseconds:0.0} ms"+(FaceOnly?"":$"　上半身 {p?.Milliseconds:0.0} ms")+
             (Near?$"　手掌 {s.Palm?.Milliseconds:0.0} ms":"");
+        if(Near) timings+=$"\n上半身模型　手肘 {elbows} / 2　手腕 {wrists} / 2";
         Tracking.ToolTip=FinalState.ToolTip=timings;
         if(step==3) Tracking.Text=info;
         else FinalState.Text=info;
@@ -582,6 +594,17 @@ public partial class Setup : Window
             if(BlinkDetails.IsExpanded) BlinkSignals.Text=face?
                 $"本人　左眼 {f!.Data.BlinkLeft:P0}　右眼 {f.Data.BlinkRight:P0}（原始值）\n"+
                 $"角色　左眼 {pose.RightEye:P0}　右眼 {pose.LeftEye:P0}（闭合幅度）":"请面向镜头";
+            if(BlinkDetails.IsExpanded)
+            {
+                string Timing(string name,Sample? sample,DeviceState state)
+                {
+                    var rate=sample is { RateHz:>0 } && sample.Current(now,400)?$"{sample.RateHz:0.0} 帧/秒":"测量中";
+                    return $"{name}　{state.Actual}　{rate}　{sample?.Milliseconds:0.0} ms";
+                }
+                LaneRates.Text=Timing("面部",s.Face,s.FaceState);
+                if(!FaceOnly) LaneRates.Text+="\n"+Timing("上半身",s.Pose,s.PoseState);
+                if(Near) LaneRates.Text+="\n"+Timing("手掌",s.Palm,s.PalmState);
+            }
             var lips=pose.Lips;
             MouthState.Text=face?$"口型    张嘴 {pose.Jaw:P0}    圆唇 {lips.Funnel:P0}    噘嘴 {lips.Pucker:P0}\n"+
                 $"拉伸嘴角 {lips.Stretch:P0}    闭唇 {lips.Close:P0}    微笑 {pose.Smile:P0}":"请面向镜头";
@@ -599,7 +622,9 @@ public partial class Setup : Window
         else if(now-calibrationStarted>12000)
         {
             calibration=null;
-            CalibrationInfo.Text=choice.Mode==TrackingMode.Full?"请让双肘和手腕入镜后重试，或切换到举手模式。":"请面向镜头，睁眼闭嘴后重试。";
+            CalibrationInfo.Text=!face || Math.Abs(f!.Data.Pitch)>28?
+                "可把摄像头放到接近眼睛的高度，再试一次。":
+                choice.Mode==TrackingMode.Full?"请让双肘和手腕入镜，或切换到手腕跟随。":"请面向镜头，睁眼闭嘴后重试。";
             RefreshButtons();
         }
     }

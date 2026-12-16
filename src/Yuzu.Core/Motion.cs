@@ -3,10 +3,10 @@ namespace Yuzu.Core;
 // The rig lives in screen space: arms are named by the viewer's side. Upper
 // and lower angles are absolute degrees from down, with positive angles right.
 // The renderer turns these into local elbow and shoulder rotations.
-public readonly record struct Arm(float Lift, float Upper, float Lower, float Reach)
+public readonly record struct Arm(float Lift, float Upper, float Lower, float Reach, WristTarget Target=default)
 {
     public static Arm Rest(int side) => new(0, side*12, side*6, 0);
-    public Arm Reflect() => this with { Upper = -Upper, Lower = -Lower };
+    public Arm Reflect() => this with { Upper = -Upper, Lower = -Lower, Target=Target.Reflect() };
 }
 
 // Unlike the screen-space arms, the asymmetric shapes here use the avatar's
@@ -29,13 +29,14 @@ public sealed record Neutral(
     float Yaw = 0, float Pitch = 0, float Roll = 0, float BlinkL = 0, float BlinkR = 0,
     float Jaw = 0, float Smile = 0, float ShoulderL = .66f, float ShoulderR = .66f,
     float ArmL = 12, float ArmR = -12, bool ElbowsCalibrated = false, LipInput Lips = default,
-    float ClosedL = 0, float ClosedR = 0)
+    float ClosedL = 0, float ClosedR = 0, float FaceScale=.6f, float ChinDrop=.49f, bool ShouldersCalibrated=false)
 {
     public bool Valid => Math.Abs(Yaw) <= 85 && Math.Abs(Pitch) <= 85 && Math.Abs(Roll) <= 85 &&
         BlinkL is >= 0 and < .6f && BlinkR is >= 0 and < .6f && Jaw is >= 0 and <= 1 &&
         (ClosedL==0 || ClosedL>=BlinkL+.12f && ClosedL<=1) &&
         (ClosedR==0 || ClosedR>=BlinkR+.12f && ClosedR<=1) &&
         Smile is >= 0 and <= 1 && ShoulderL is > 0 and < 2 && ShoulderR is > 0 and < 2 &&
+        FaceScale is >=.2f and <=1.35f && ChinDrop is >=.16f and <=.89f &&
         Math.Abs(ArmL) <= 60 && Math.Abs(ArmR) <= 60 &&
         Lips.Funnel is >=0 and <=1 && Lips.Pucker is >=0 and <=1 &&
         Lips.StretchLeft is >=0 and <=1 && Lips.StretchRight is >=0 and <=1 &&
@@ -178,7 +179,12 @@ public static class Motion
 public sealed class Smoother
 {
     Rig current=Rig.Neutral;
+    readonly HeadContinuity head=new();
+    public long HeadMissingMilliseconds(long now)=>head.MissingFor(now);
     RaiseTracker raises=new();
+    WristTracker wrists=new();
+    public bool LeftFollowing=>wrists.LeftActive;
+    public bool RightFollowing=>wrists.RightActive;
     ArmHistory left=new(),right=new();
     long last=-1,closeL=-1,closeR=-1;
     long acceptedBody=-1,acceptedAt=-1;
@@ -192,7 +198,7 @@ public sealed class Smoother
     {
         if(prior!=mode)
         {
-            raises=new();
+            raises=new(); wrists=new();
             left=new(); right=new();
             acceptedBody=acceptedAt=-1;
             prior=mode;
@@ -202,6 +208,15 @@ public sealed class Smoother
         if(face!=null && !face.Current(now,240)) face=null;
         if(body!=null && !body.Current(now,360)) body=null;
         if(palms!=null && !palms.Current(now,260)) palms=null;
+        bool covering=mode==TrackingMode.Wrist && wrists.Covering(now,body,palms);
+        if(!head.Inspect(face,now,covering)) face=null;
+        if(head.ChangedSubject)
+        {
+            raises=new(); wrists=new();
+            left=new(); right=new();
+            closeL=closeR=acceptedBody=acceptedAt=-1;
+            body=palms=null;
+        }
         var f=face?.Data??default;
         var p=body?.Data??default;
         if(mode==TrackingMode.Full)
@@ -218,6 +233,14 @@ public sealed class Smoother
         bool hold=late && aligned && body!.Time==acceptedBody && now-acceptedAt<=185;
         if(late) p=default;
         var goal=Motion.Map(f,mode==TrackingMode.Full?p:default,zero,false);
+        if(mode==TrackingMode.Wrist && zero.ShouldersCalibrated && Motion.Paired(f,p))
+        {
+            // Follow an observed shrug even with both elbows out of frame.
+            var measured=Motion.Map(f,p,zero,false);
+            goal=goal with { Left=goal.Left with { Lift=measured.Left.Lift },
+                Right=goal.Right with { Lift=measured.Right.Lift } };
+        }
+        goal=head.Resolve(goal,current,now);
         if(mode==TrackingMode.Raise) goal=raises.Update(goal,now,face,body,palms);
         // A faster face stream can overtake a slow but still current pose.
         // Hold only a previously accepted exposure while its nose still
@@ -239,6 +262,8 @@ public sealed class Smoother
             acceptedRight=goal.Right;
         }
         else acceptedBody=acceptedAt=-1;
+        if(mode is TrackingMode.Wrist or TrackingMode.Full)
+            goal=wrists.Update(goal,now,face,body,palms,zero,mode==TrackingMode.Full,covering);
         float F(float a,float b,float tau) => a+(b-a)*(1-MathF.Exp(-dt/tau));
         float Eye(float a,float b,ref long hold)
         {
@@ -255,12 +280,8 @@ public sealed class Smoother
             return MathF.IEEERemainder(F(a,a+delta,speed),360);
         }
         Arm A(Arm a,Arm b) => new(F(a.Lift,b.Lift,110),Angle(a.Upper,b.Upper),
-                                   Angle(a.Lower,b.Lower),F(a.Reach,b.Reach,110));
-        float Head(float a,float b)
-        {
-            if(f.Seen && Math.Abs(a-b)<.45f && Math.Abs(b)>.45f) return a;
-            return F(a,b,f.Seen?Math.Clamp(107-Math.Abs(a-b)*6,48,105):145);
-        }
+                                   Angle(a.Lower,b.Lower),F(a.Reach,b.Reach,110),a.Target.Approach(b.Target,dt));
+        float Head(float a,float b)=>head.Move(a,b,dt);
         float tau=f.Seen?44:86;
         var p0=current.Lips; var p1=goal.Lips;
         var lips=new LipPose(F(p0.Funnel,p1.Funnel,tau),F(p0.Pucker,p1.Pucker,tau),
@@ -291,6 +312,24 @@ public sealed class Calibration(TrackingMode mode=TrackingMode.Full)
         if(history.Count>64) history.RemoveAt(0);
     }
     public int Count => samples.Count;
+    // Store only ratios. Moving the camera does not leave a fixed pixel anchor.
+    static Neutral Scale(Neutral entry,Observation f,Observation p)
+    {
+        float width=f.Geometry.FaceWidth;
+        if(!(width>8 && float.IsFinite(width))) return entry;
+        float span=Motion.Paired(f,p)?Motion.LiftReference(p):0;
+        float scale=span>12?width/span:0;
+        float chin=f.Geometry.Chin.Visible?(f.Geometry.Chin.Y-f.Nose.Y)/width:0;
+        if(span>12)
+        {
+            var nose=p.Nose.Visible?p.Nose:f.Nose;
+            float l=(p.ShoulderL.Y-nose.Y)/span,r=(p.ShoulderR.Y-nose.Y)/span;
+            if(l is >0 and <2 && r is >0 and <2)
+                entry=entry with { ShoulderL=l,ShoulderR=r,ShouldersCalibrated=true };
+        }
+        return entry with { FaceScale=scale is >=.2f and <=1.35f?scale:entry.FaceScale,
+            ChinDrop=chin is >=.16f and <=.89f?chin:entry.ChinDrop };
+    }
     public string Hint { get; private set; }="请保持放松，目视镜头";
     public Neutral? Add(Sample? face, Sample? pose, long now)
     {
@@ -303,7 +342,8 @@ public sealed class Calibration(TrackingMode mode=TrackingMode.Full)
             }
             if(face.Time<=lastFace || !Relaxed(face.Data)) return null;
             var x=face.Data;
-            return AddEntry(new(x.Yaw,x.Pitch,x.Roll,x.BlinkLeft,x.BlinkRight,x.Jaw,x.Smile,Lips:x.Lips),face.Time,face.Time);
+            var body=pose!=null && pose.Current(now,350) && Math.Abs(face.Time-pose.Time)<205?pose.Data:default;
+            return AddEntry(Scale(new(x.Yaw,x.Pitch,x.Roll,x.BlinkLeft,x.BlinkRight,x.Jaw,x.Smile,Lips:x.Lips),x,body),face.Time,face.Time);
         }
         // A slow lane may briefly expire just before its next result. Keep
         // collecting the other lane so that we can match by exposure time.
@@ -347,7 +387,7 @@ public sealed class Calibration(TrackingMode mode=TrackingMode.Full)
         bool Ready(Joint point)=>pose.Contains(point);
         if(!Ready(p.ElbowL) || !Ready(p.ElbowR) || !Ready(p.WristL) || !Ready(p.WristR))
         {
-            Hint="让双肘和手腕入镜，或切换到举手模式";
+            Hint="让双肘和手腕入镜，或切换到手腕跟随";
             return null;
         }
         if(Math.Abs(al)>55 || Math.Abs(ar)>55)
@@ -357,14 +397,14 @@ public sealed class Calibration(TrackingMode mode=TrackingMode.Full)
         }
         var entry=new Neutral(f.Yaw,f.Pitch,f.Roll,f.BlinkLeft,f.BlinkRight,f.Jaw,f.Smile,
             (p.ShoulderL.Y-nose.Y)/span,(p.ShoulderR.Y-nose.Y)/span,al,ar,true,f.Lips);
-        return AddEntry(entry,face.Time,pose.Time);
+        return AddEntry(Scale(entry,f,p),face.Time,pose.Time);
     }
     bool Relaxed(Observation f)
     {
         if (Math.Abs(f.Yaw)>28 || Math.Abs(f.Roll)>22 || Math.Abs(f.Pitch)>28 ||
             Math.Max(f.BlinkLeft,f.BlinkRight)>.42f || f.Jaw>.34f)
         {
-            Hint="请正视镜头，睁眼并轻轻闭嘴";
+            Hint=Math.Abs(f.Pitch)>28?"可把摄像头放到接近眼睛的高度，再试一次。":"请正视镜头，睁眼并轻轻闭嘴";
             return false;
         }
         return true;
@@ -384,6 +424,7 @@ public sealed class Calibration(TrackingMode mode=TrackingMode.Full)
             arm?Median(s=>s.ArmL):12,arm?Median(s=>s.ArmR):-12,arm,
             new(Median(s=>s.Lips.Funnel),Median(s=>s.Lips.Pucker),Median(s=>s.Lips.StretchLeft),
                 Median(s=>s.Lips.StretchRight),Median(s=>s.Lips.Close),Median(s=>s.Lips.Press),
-                Median(s=>s.Lips.Width),Median(s=>s.Lips.Gap)));
+                Median(s=>s.Lips.Width),Median(s=>s.Lips.Gap)),FaceScale:Median(s=>s.FaceScale),ChinDrop:Median(s=>s.ChinDrop),
+            ShouldersCalibrated:samples.Count(s=>s.ShouldersCalibrated)>Needed/2);
     }
 }

@@ -9,7 +9,7 @@ public sealed record Installed(string? FaceDirectory, string? PoseFile, string? 
 {
     public bool Ready => FaceDirectory != null && PoseFile != null && PalmFile != null;
     public bool ReadyFor(TrackingMode mode) => FaceDirectory!=null && (mode==TrackingMode.Face ||
-        PoseFile!=null && (mode!=TrackingMode.Raise || PalmFile!=null));
+        PoseFile!=null && (!mode.UsesPalm() || PalmFile!=null));
     public string PathFor(Pipeline pipe) => (pipe switch { Pipeline.Face=>FaceDirectory, Pipeline.Pose=>PoseFile, Pipeline.Palm=>PalmFile, _=>null })
         ?? throw new FileNotFoundException("模型缺失或 SHA-256 不匹配，请在设置向导中修复。");
 }

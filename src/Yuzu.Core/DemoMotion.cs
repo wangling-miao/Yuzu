@@ -4,7 +4,15 @@ namespace Yuzu.Core;
 // any compatible rig so artists can inspect their import with the lens off.
 public static class DemoMotion
 {
-    public const float Duration=8;
+    public const float Duration=13;
+    // Continuous wrist examples for the camera-free preview, also used for
+    // cross-renderer tests of the same hand at two different depths.
+    public static Rig Hand(float x,float y,float forward,float cup=0,float weight=1)
+    {
+        return Rig.Neutral with {Right=Arm.Rest(1) with {
+            Target=new(new(x,y),new(0,1),forward,cup,weight)
+        }};
+    }
     public static Rig At(float seconds)
     {
         if(!float.IsFinite(seconds) || seconds<=0 || seconds>=Duration) return Rig.Neutral;
@@ -14,6 +22,14 @@ public static class DemoMotion
             return x*x*(3-2*x);
         }
         float Pulse(float start,float stop,float ease) => Curve(start,start+ease)*(1-Curve(stop-ease,stop));
+        if(seconds>=8)
+        {
+            float sweep=Curve(8.6f,9.8f);
+            float cup=Curve(10.25f,11.3f);
+            var x=1.04f-.97f*sweep;
+            var y=.24f+.24f*sweep-.86f*cup;
+            return Hand(x,y,.24f+.73f*sweep-.48f*cup,cup,Pulse(8,Duration,.65f));
+        }
         float wave=Pulse(.18f,3.56f,.74f);
         float gaze=Pulse(.03f,4.2f,.86f);
         float wink=Pulse(1.05f,1.6f,.15f);

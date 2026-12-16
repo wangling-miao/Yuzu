@@ -23,7 +23,7 @@ internal sealed class Runtime : IDisposable
     {
         http=new(transport??new HttpClientHandler {UseCookies=false,MaxAutomaticRedirections=6})
             {Timeout=Timeout.InfiniteTimeSpan};
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("Yuzu-Desktop/0.3");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("Yuzu-Desktop/0.4");
         DataPath=data??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"YuzuDesktopPet");
         settings=Path.Combine(DataPath,"settings.json");
         Prefs=Preferences.Load(settings);

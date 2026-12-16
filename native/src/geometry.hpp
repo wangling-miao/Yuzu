@@ -106,7 +106,10 @@ inline bool head(const std::array<V3,478>& p,yz_result& o) {
     o.yaw=std::atan2(front.x,-front.z)*degrees;
     o.pitch=std::atan2(front.y,xy)*degrees;
     o.roll=std::atan2(right.y,right.x)*degrees;
-    return std::abs(o.yaw)<85 && std::abs(o.pitch)<78 && std::abs(o.roll)<85;
+    // Keep well-conditioned side views. Saturation is a display decision.
+    // A reversed normal, upside-down mesh or near-vertical normal cannot
+    // distinguish a real turn from the discontinuity at +/-180 degrees.
+    return std::abs(o.yaw)<105 && std::abs(o.pitch)<84 && std::abs(o.roll)<115;
 }
 inline void expression(const float* b,yz_result& o) {
     o.blink_left=unit(b[9]); o.blink_right=unit(b[10]);
@@ -159,13 +162,13 @@ inline void pose(const float* out,const Frame& frame,yz_result& o) {
 
 // MediaPipe Palm Detection Lite, 192 px square, 2 x 24^2 + 6 x 12^2
 // fixed anchors. Pick two separated detections. No hand identity is inferred
-// here. Only the screen-space wrist location crosses the existing C ABI.
-inline void palms(const float* boxes,const float* logits,const Frame& frame,yz_result& o) {
+// here. The motion extension also reports landmark 2 and pixel scale.
+inline void palms(const float* boxes,const float* logits,const Frame& frame,yz_result& o,yz_features& extra) {
     const auto image=Square::fit(frame);
     V3 prior{};
     float priorSize=0;
     for(int slot=0;slot<2;slot++) {
-        yz_point best{};
+        yz_point best{},middle{};
         V3 centre{};
         float radius=0;
         for(int i=0;i<2016;i++) {
@@ -180,12 +183,16 @@ inline void palms(const float* boxes,const float* logits,const Frame& frame,yz_r
             float size=std::max(b[2],b[3])*image.side/192;
             if(!(size>image.side*.035f && size<image.side*.48f &&
                  p.x>=0 && p.y>=0 && p.x<frame.w && p.y<frame.h)) continue;
-            if(slot && std::hypot(p.x-prior.x,p.y-prior.y)<.70f*(priorSize+size)) continue;
+            if(slot && std::hypot(p.x-prior.x,p.y-prior.y)<.43f*(priorSize+size)) continue;
             auto wrist=point(image.pixel(ax+b[4]/192,ay+b[5]/192),score,frame);
             if(wrist.score==0 || std::hypot(wrist.x-p.x,wrist.y-p.y)>1.2f*size) continue;
+            auto m=point(image.pixel(ax+b[8]/192,ay+b[9]/192),score,frame);
+            float axis=std::hypot(m.x-wrist.x,m.y-wrist.y);
+            middle=(m.score>0 && axis>.16f*size && axis<1.65f*size) ? m : yz_point{};
             best=wrist; centre=p; radius=size;
         }
         if(best.score==0) break;
+        (slot ? extra.second : extra.first)={middle,radius};
         if(!slot) {
             o.wrist_l=best;
             o.confidence=best.score;

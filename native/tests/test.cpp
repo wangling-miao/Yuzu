@@ -32,6 +32,11 @@ static void geometry() {
     mesh[263]={100,0,100}; REQUIRE(head(mesh,r) && near(r.yaw,45));
     mesh[263]={100,0,0}; mesh[152]={0,100,100}; REQUIRE(head(mesh,r) && near(r.pitch,45));
     mesh[263]={100,100,0}; mesh[152]={-100,100,0}; REQUIRE(head(mesh,r) && near(r.roll,45));
+    mesh[263]={10,0,100}; REQUIRE(head(mesh,r) && r.yaw>84 && r.yaw<90);
+    mesh[263]={4,100,0}; REQUIRE(head(mesh,r) && r.roll>85 && r.roll<90);
+    mesh[263]={-100,0,0}; REQUIRE(!head(mesh,r));
+    mesh[263]={0,0,100}; REQUIRE(!head(mesh,r));
+    mesh[263]={std::numeric_limits<float>::quiet_NaN(),0,0}; REQUIRE(!head(mesh,r));
     float b[52]{};
     b[9]=.9f; b[10]=.12f; b[25]=.67f; b[44]=.5f; b[45]=.7f;
     expression(b,r);
@@ -54,6 +59,23 @@ static void geometry() {
     REQUIRE(r.present==1 && near(r.shoulder_l.x,800) && near(r.shoulder_r.y,360));
     REQUIRE(near(r.wrist_l.y,120) && r.wrist_r.score==0 && near(r.elbow_l.x,820));
     kp(5,400,320,.1f); r={}; pose(y.data(),wide,r); REQUIRE(!r.present);
+    std::vector<float> coords(2016*18),presence(2016);
+    auto palm=[&](int i,float x,float w,float logit) {
+        float* entry=coords.data()+18*i;
+        float u=(i/2+.5f)*8;
+        entry[0]=x-u; entry[1]=96-4;
+        entry[2]=entry[3]=w;
+        entry[4]=entry[8]=entry[0]+1;
+        entry[5]=96-4+w*.40f;
+        entry[9]=96-4-w*.40f;
+        presence[i]=logit;
+    };
+    palm(0,82,27,3); palm(1,81,25,2.8f); palm(2,110,26,2);
+    yz_features extra{};
+    r={}; palms(coords.data(),presence.data(),wide,r,extra);
+    REQUIRE(r.present && near(r.wrist_l.x,83.f*1280/192) && near(r.wrist_r.x,111.f*1280/192));
+    REQUIRE(near(extra.first.middle.y,288) && near(extra.first.size,180));
+    REQUIRE(near(extra.second.middle.x,r.wrist_r.x) && extra.second.middle.y<r.wrist_r.y);
     REQUIRE(unit(std::numeric_limits<float>::quiet_NaN())==0);
 }
 int main(int argc,char** argv) {
@@ -71,6 +93,11 @@ int main(int argc,char** argv) {
         sample_result.lips.width=1;
         REQUIRE(yz_run_with_lips(nullptr,nullptr,0,2,2,8,&sample_result,120,msg,sizeof(msg))!=0);
         REQUIRE(sample_result.lips.width==1); // no overwrite of a short output buffer
+        yz_motion_sample m{};
+        REQUIRE(yz_motion_bytes()==200 && sizeof(m)==200 && offsetof(yz_motion_sample,geometry)==152);
+        m.geometry.face_width=99;
+        REQUIRE(yz_run_motion(nullptr,nullptr,0,2,2,8,&m,152,msg,sizeof(msg))!=0);
+        REQUIRE(m.geometry.face_width==99);
         yz_destroy(nullptr);
         geometry();
         std::cout<<"PASS ABI, geometry, anchors, expressions and keypoints\n";
@@ -99,6 +126,8 @@ int main(int argc,char** argv) {
             }
             REQUIRE(!yz_run_with_lips(handle,blank.data(),n,640,480,2576,&sample_result,sizeof(sample_result),msg,sizeof(msg)));
             REQUIRE(!sample_result.tracking.present && sample_result.lips.width==0 && sample_result.lips.pucker==0);
+            REQUIRE(!yz_run_motion(handle,blank.data(),n,640,480,2576,&m,sizeof(m),msg,sizeof(msg)));
+            REQUIRE(!m.input.tracking.present && m.geometry.face_width==0 && m.geometry.first.size==0);
             yz_destroy(handle); handle=nullptr;
             std::cout<<"PASS real CPU blank video pipeline "<<type<<"\n";
         }
