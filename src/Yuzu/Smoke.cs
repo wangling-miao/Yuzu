@@ -577,9 +577,16 @@ public partial class App
                 Mark($"{label} wrist X/Y/Z, cup, weight (screen R / screen L) "+
                     $"{r.Right.Target.Position.X:F2}/{r.Right.Target.Position.Y:F2}/{r.Right.Target.Forward:F2} {r.Right.Target.Cup:F2} {r.Right.Target.Weight:F2} | "+
                     $"{r.Left.Target.Position.X:F2}/{r.Left.Target.Position.Y:F2}/{r.Left.Target.Forward:F2} {r.Left.Target.Cup:F2} {r.Left.Target.Weight:F2}");
-            Mark($"{label} screen left/right: shoulder={r.Left.Lift:F3}/{r.Right.Lift:F3} upper={r.Left.Upper:F1}/{r.Right.Upper:F1} blink={r.LeftEye:F2}/{r.RightEye:F2} jaw={r.Jaw:F2} funnel={r.Lips.Funnel:F2} pucker={r.Lips.Pucker:F2} stretch={r.Lips.Stretch:F2} close={r.Lips.Close:F2}");
+            Mark($"{label} screen left/right: shoulder={r.Left.Lift:F3}/{r.Right.Lift:F3} upper={r.Left.Upper:F1}/{r.Right.Upper:F1} blink={r.LeftEye:F2}/{r.RightEye:F2} jaw={r.Jaw:F2} funnel={r.Lips.Funnel:F2} pucker={r.Lips.Pucker:F2} stretch={r.Lips.Stretch:F2} close={r.Lips.Close:F2} tongue={r.Tongue.Out:F2}/{r.Tongue.Horizontal:F2}/{r.Tongue.Vertical:F2}");
         }
-        await Follow(1,"open",r=>r.Jaw>.58f);
+        await Follow(22,"soft-speech",r=>r.Jaw is >.07f and <.29f && r.Tongue.Out<.02f);
+        await Follow(23,"tongue-screen-left",r=>r.Tongue.Horizontal<-.16f && r.Tongue.Out>.35f);
+        await Follow(24,"tongue-screen-right",r=>r.Tongue.Horizontal>.16f && r.Tongue.Out>.35f);
+        await Follow(25,"tongue-down",r=>r.Tongue.Vertical<-.36f && r.Tongue.Out>.45f);
+        await Follow(26,"tongue-up",r=>r.Tongue.Vertical>.18f && r.Tongue.Out>.32f);
+        await Follow(0,"rest-after-tongue",r=>r.Tongue.Out<.008f && r.Jaw<.02f);
+        Mark("packaged CPU face path: quiet speech, both horizontal directions with action mirror, down, up and retraction");
+        await Follow(1,"open",r=>r.Jaw>.58f && r.Tongue.Out<.02f);
         await Follow(2,"round",r=>r.Lips.Funnel>.48f);
         await Follow(3,"wide",r=>r.Lips.Stretch>.4f && r.Jaw<.14f);
         await Follow(4,"sealed",r=>r.Lips.Close>.15f && r.Jaw<.04f);
@@ -1021,8 +1028,13 @@ public partial class App
                 using var chin=Synthetic.CloseWrist("chin");
                 using var lift=Synthetic.CloseWrist("lift");
                 using var cover=Synthetic.CloseWrist("cover");
+                using var quiet=Synthetic.Draw(jaw:.06f);
+                using var tipRight=Synthetic.Draw(jaw:.44f,tongue:1,tongueX:1);
+                using var tipLeft=Synthetic.Draw(jaw:.44f,tongue:1,tongueX:-1);
+                using var tipDown=Synthetic.Draw(jaw:.44f,tongue:1,tongueUp:-1);
+                using var tipUp=Synthetic.Draw(jaw:.44f,tongue:1,tongueUp:1);
                 VideoFrame[] sequence=[neutral,open,round,wide,closed,purse,left,blank,full,shrug,right,both,lowered,eyes,
-                    side,up,middle,down,toward,chin,lift,cover];
+                    side,up,middle,down,toward,chin,lift,cover,quiet,tipRight,tipLeft,tipDown,tipUp];
                 try
                 {
                     while(!ct.IsCancellationRequested)
