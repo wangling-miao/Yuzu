@@ -360,21 +360,26 @@ def draw(robot,path):
     z=.887 if robot else .754
     oval(lip,"80FCF0" if robot else "793337",(0,-.528,z),(.152,.031,.019))
     oval(lip,"CAFFFF" if robot else "F89491",(0,-.542,z+.016),(.093,.011,.013))
-    # At rest this patch sits behind the lips. Each tip displacement
-    # combines with tongueOut, independently of the jaw and lip shapes.
+    # The long axis of the tucked blade is local Z. Steering it up must
+    # preserve its thickness, even where up cancels the default downward
+    # bend. A closed cross section stays visible in a head-on projection.
     m.node("Lingual",h,(0,0,0))
-    def tip(y):
-        return min(1,max(0,(-.527-y)/.027))
+    # The robot has a convex visor. Stow the whole tip inside its shell,
+    # including in profile, without reducing its fully extended reach.
+    stow=.055 if robot else .020
+    hidden=z-.076-stow
+    def tip(q):
+        return min(1,max(0,(q-hidden+.023)/.046))
     m.targets["Lingual"]={
-        "tongueOut":lambda x,y,q:(1.13*x,-.154*tip(y),.112+.162*tip(y)+2.35*(q-z+.049)),
-        "tongueLeft":lambda x,y,q:(.144*tip(y),.073*tip(y),0),
-        "tongueRight":lambda x,y,q:(-.144*tip(y),.073*tip(y),0),
-        "tongueUp":lambda x,y,q:(0,.304*tip(y),.048*tip(y)),
-        "tongueDown":lambda x,y,q:(0,-.098*tip(y),.013*tip(y))}
-    oval("Lingual","DA415B",(0,-.540,z-.049),(.041,.014,.008),quality=10)
-    oval("Lingual","FC8190",(0,-.541,z-.046),(.037,.012,.006),quality=10)
-    oval("Lingual","C14363",(0,-.537,z-.040),(.002,.006,.001))
-    oval("Lingual","FFD3BB",(-.019,-.547,z-.041),(.006,.0016,.001))
+        "tongueOut":lambda x,y,q:(.91*x,3.40*(y+.533)-.134*tip(q),.153+stow+(.178+.72*stow)*tip(q)),
+        "tongueLeft":lambda x,y,q:(.207*tip(q),.082*tip(q),.009*tip(q)),
+        "tongueRight":lambda x,y,q:(-.207*tip(q),.082*tip(q),.009*tip(q)),
+        "tongueUp":lambda x,y,q:(0,.348*tip(q),.038*tip(q)),
+        "tongueDown":lambda x,y,q:(0,-.109*tip(q),.012*tip(q))}
+    oval("Lingual","DA415B",(0,-.533,hidden),(.048,.012,.022),quality=10)
+    oval("Lingual","FC8190",(0,-.533,hidden+.004),(.042,.010,.022),quality=10)
+    oval("Lingual","C14363",(0,-.532,hidden+.026),(.002,.005,.001))
+    oval("Lingual","FFD3BB",(-.021,-.536,hidden+.025),(.007,.0016,.002))
     if not robot:
         m.fingers()
     # Scarf and enamel hex badge.

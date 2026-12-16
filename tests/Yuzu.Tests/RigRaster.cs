@@ -15,7 +15,7 @@ internal static class RigRaster
     static int Byte(float linear)=>Math.Clamp((int)Math.Round(255*(linear<.0031308f?
         12.92f*linear:1.055f*MathF.Pow(linear,1/2.4f)-.055f)),0,255);
 
-    public static byte[] Render(Avatar avatar,Rig pose)
+    public static byte[] Render(Avatar avatar,Rig pose,bool omitTongue=false)
     {
         avatar.Apply(pose);
         var depth=new float[N*N];
@@ -26,6 +26,7 @@ internal static class RigRaster
         Vector3 screen(Vector3 p)=>(p-avatar.Centre)*new Vector3(scale,-scale,1)+new Vector3(N/2,N/2,0);
         foreach(var part in avatar.Parts)
         {
+            if(omitTongue && part.Shapes.Any(s=>s.Channel==Expression.TongueOut)) continue;
             var points=avatar.Vertices(part);
             var s=part.Surface;
             var tex=s.Image==null?Vector4.One:new Vector4(.871f,1,1,1);
@@ -122,6 +123,17 @@ internal static class RigRaster
         Block("IEND",[]);
     }
 
+    // The warm-up poses use typical live weights, not artificially full
+    // flexion. Changing the bend must move a surface with nonzero area.
+    public static List<byte[]> TongueGallery(Avatar avatar)
+    {
+        List<byte[]> frames=[];
+        foreach(var tongue in new TonguePose[]{default,new(.58f,0,0),new(.67f,.31f,0),
+                    new(.67f,-.31f,0),new(.57f,0,.43f),new(.74f,0,-.63f)})
+            frames.Add(Render(avatar,Rig.Neutral with {Tongue=tongue,Jaw=.22f}));
+        return frames;
+    }
+
     public static void Gallery(string folder,string path)
     {
         List<byte[]> result=[];
@@ -135,6 +147,7 @@ internal static class RigRaster
                 var pose=DemoMotion.Hand(.75f,.39f,.77f);
                 result.Add(Render(a,pose with { Right=pose.Right with { Hand=hand } }));
             }
+            result.AddRange(TongueGallery(a));
             foreach(var tongue in new TonguePose[]{default,new(.36f,0,0),new(.94f,.74f,0),
                         new(.94f,-.74f,0),new(.94f,0,.91f),new(.94f,0,-.91f)})
                 result.Add(Render(a,Rig.Neutral with {Tongue=tongue,Jaw=.34f}));

@@ -132,6 +132,30 @@ public partial class App
             int changed=smallRest.Changed(smallJaw);
             Check(changed>=5,sampleName+" low jaw response at 200px");
             Mark($"{sampleName} 200px WPF neutral to 14% mouth changed {changed} pixels");
+            // Reproduce the upward bend at the measured partial extension
+            // where a flat target used to disappear in a front projection.
+            var smallUp=check.Render(Rig.Neutral with { Jaw=.14f,Tongue=new(.57f,0,.43f) },pixels:200);
+            var smallDown=check.Render(Rig.Neutral with { Jaw=.14f,Tongue=new(.74f,0,-.63f) },pixels:200);
+            Evidence(smallUp,sampleName+"-tongue-up-200");
+            Evidence(smallDown,sampleName+"-tongue-down-200");
+            double TongueY(AvatarCheck.Frame frame)
+            {
+                int count=0,sum=0;
+                var basis=smallJaw.Pixels;
+                var pixels=frame.Pixels;
+                for(int p=0;p<pixels.Length;p+=4)
+                {
+                    if(Math.Abs(pixels[p]-basis[p])+Math.Abs(pixels[p+1]-basis[p+1])+
+                       Math.Abs(pixels[p+2]-basis[p+2])<=36) continue;
+                    sum+=p/(4*200);
+                    count++;
+                }
+                Check(count>=6,sampleName+" partial extension has a visible surface");
+                return (double)sum/count;
+            }
+            double height=TongueY(smallDown)-TongueY(smallUp);
+            Check(height>2,sampleName+" vertical projection");
+            Mark($"{sampleName} 200px WPF tongue up/down changed {smallJaw.Changed(smallUp)}/{smallJaw.Changed(smallDown)} pixels, vertical travel {height:F2} pixels");
             var tongueLeft=check.Render(Rig.Neutral with { Jaw=.34f,Tongue=new(.94f,.72f,0) });
             var tongueRight=check.Render(Rig.Neutral with { Jaw=.34f,Tongue=new(.94f,-.72f,0) });
             Check(tongueLeft.Changed(tongueRight)>12,sampleName+" independent tongue direction");

@@ -127,6 +127,30 @@ internal static class TongueTests
             Require(avatar.Weight(Expression.TongueDown)>.7f && avatar.Weight(Expression.TongueUp)==0 &&
                 avatar.Weight(Expression.Jaw)==.7f && avatar.Weight(Expression.RightBlink)==1,"mix "+file);
             Require(Centre(Rig.Neutral)==rest,"neutral restore "+file);
+            // The model can produce the right weight yet fold the entire
+            // mesh edge-on. Compare against an identical mouth opening.
+            var pixels=RigRaster.TongueGallery(avatar);
+            var changes=pixels.Skip(1).Select(p=>RigRaster.Changed(pixels[0],p)).ToArray();
+            var centres=pixels.Skip(1).Select(p=>{
+                Vector2 sum=default;
+                int count=0;
+                for(int i=0;i<p.Length;i+=3)
+                {
+                    var basis=pixels[0];
+                    if(Math.Abs(basis[i]-p[i])+Math.Abs(basis[i+1]-p[i+1])+Math.Abs(basis[i+2]-p[i+2])<39) continue;
+                    sum+=new Vector2(i/3%200,i/600);
+                    count++;
+                }
+                return sum/Math.Max(1,count);
+            }).ToArray();
+            Console.WriteLine($"{file} 200px tongue deltas {string.Join(',',changes)} "+
+                $"projected left-right {centres[1].X-centres[2].X:F2} down-up {centres[4].Y-centres[3].Y:F2}");
+            Require(changes.Min()>=7 && centres[1].X>centres[2].X+1.5f &&
+                centres[4].Y>centres[3].Y+3f,"mid-weight projected tongue "+file);
+            foreach(var pose in new[]{ Rig.Neutral,Rig.Neutral with { Jaw=.63f },
+                       Rig.Neutral with {Yaw=-27,Pitch=14},Rig.Neutral with {Yaw=35,Pitch=-15} })
+                Require(RigRaster.Changed(RigRaster.Render(avatar,pose),RigRaster.Render(avatar,pose,true))==0,
+                    "tongue visible at rest "+file+" yaw "+pose.Yaw);
         }
         Console.WriteLine("PASS tongue distinct frames, 8 extension steps, occlusion, rest, mirror, morph and skin");
     }
