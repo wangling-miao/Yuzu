@@ -165,7 +165,62 @@ internal static class TongueAssay
         if(unreliable!=0 || step.Count==0) throw new InvalidOperationException("exposure guard or static input");
     }
 
-    public static void Run(string model,string cache,string split,string device)
+    // Offline context stress, never part of camera capture or CI. Composite
+    // each licensed crop on exactly the same neutral procedural face. Keep
+    // the mouth RGB unmodified inside the feathered boundary. There is no
+    // ground truth for registration, head pose or aperture in these frames.
+    static void Composite(VideoFrame source,VideoFrame result,byte[] rgb,bool matchLighting)
+    {
+        source.Bytes.AsSpan(0,source.ByteCount).CopyTo(result.Bytes);
+        if(matchLighting)
+        {
+            // Approximate illumination using a robust intensity estimate on
+            // both cheeks. Adjust the procedural background, never the donor.
+            Span<byte> patch=stackalloc byte[288];
+            int count=0;
+            for(int y=23;y<35;y++)
+                for(int x=7;x<19;x++)
+                    for(int sideIndex=0;sideIndex<2;sideIndex++)
+                    {
+                        int k=3*(y*Side+(sideIndex==0?x:Side-1-x));
+                        patch[count++]=(byte)((77*rgb[k]+150*rgb[k+1]+29*rgb[k+2])>>8);
+                    }
+            patch.Sort();
+            float gain=Math.Clamp(patch[count/2]/174f,.12f,1.15f);
+            Span<byte> lut=stackalloc byte[256];
+            for(int i=0;i<lut.Length;i++) lut[i]=(byte)Math.Min(255,Math.Round(i*gain));
+            var pixels=result.Bytes;
+            for(int i=0;i<result.ByteCount;i+=4)
+            {
+                pixels[i]=lut[pixels[i]];
+                pixels[i+1]=lut[pixels[i+1]];
+                pixels[i+2]=lut[pixels[i+2]];
+            }
+        }
+        const int side=112;
+        for(int y=0;y<side;y++)
+            for(int x=0;x<side;x++)
+            {
+                float tx=(x+.5f)*Side/side-.5f,ty=(y+.5f)*Side/side-.5f;
+                tx=Math.Clamp(tx,0,Side-1);
+                ty=Math.Clamp(ty,0,Side-1);
+                int u=Math.Min((int)tx,Side-2),v=Math.Min((int)ty,Side-2);
+                float dx=tx-u,dy=ty-v;
+                float a=(x-55.5f)/56,b=(y-56f)/(y<56?28:49);
+                float weight=Math.Clamp((1-float.Hypot(a,b))/.24f,0f,1f);
+                if(weight<=0) continue;
+                int at=4*(320+x-56)+(194+y-56)*result.Stride;
+                for(int k=0;k<3;k++)
+                {
+                    int p=3*(v*Side+u)+2-k,q=p+3*Side;
+                    float r1=float.Lerp(rgb[p],rgb[p+3],dx);
+                    float r2=float.Lerp(rgb[q],rgb[q+3],dx);
+                    result.Bytes[at+k]=(byte)Math.Round(float.Lerp(result.Bytes[at+k],float.Lerp(r1,r2,dy),weight));
+                }
+            }
+    }
+
+    public static void Run(string model,string cache,string split,string device,string? faceModels=null,bool matchLighting=false)
     {
         int[] ids=split switch {
             "validation"=>[4,14], "test"=>[7,9,16],
@@ -173,7 +228,13 @@ internal static class TongueAssay
         };
         var backend=device switch { "CPU"=>Backend.CPU,"NPU"=>Backend.NPU,
             _=>throw new ArgumentException("Use CPU or NPU") };
-        using var engine=new NativeProcessor(Pipeline.Tongue,backend,model);
+        var options=new Preferences { Mode=TrackingMode.Face,Face=backend,TongueDevice=backend };
+        using IProcessor engine=faceModels==null?new NativeProcessor(Pipeline.Tongue,backend,model):
+            DevicePlan.Open(Pipeline.Face,options,new(faceModels,null,TongueFile:model),
+                DeviceAvailability.FromProbe(NativeProcessor.Probe()));
+        using var background=faceModels==null?null:Synthetic.Draw(height:342);
+        int seen=0,crops=0;
+        if(background!=null) Console.WriteLine($"Synthetic head + CC0 mouth composite. Matched light {matchLighting}. No camera.");
         using var labels=new BinaryReader(Open(cache,"groups","<i4","(30231, 3)",12));
         using var images=Open(cache,"rgb","|u1","(30231, 80, 80, 3)",Bytes);
         var buf=new byte[Bytes];
@@ -218,20 +279,24 @@ internal static class TongueAssay
             seq=number;
             images.Position=start+(long)i*Bytes;
             images.ReadExactly(buf);
-            using var frame=new VideoFrame(Side,Side,time);
-            for(int offset=0;offset<Side*Side;offset++)
-            {
-                frame.Bytes[4*offset]=buf[3*offset+2];
-                frame.Bytes[4*offset+1]=buf[3*offset+1];
-                frame.Bytes[4*offset+2]=buf[3*offset];
-                frame.Bytes[4*offset+3]=255;
-            }
+            using var frame=background==null?new VideoFrame(Side,Side,time):
+                new VideoFrame(background.Width,background.Height,time);
+            if(background!=null) Composite(background,frame,buf,matchLighting);
+            else
+                for(int offset=0;offset<Side*Side;offset++)
+                {
+                    frame.Bytes[4*offset]=buf[3*offset+2];
+                    frame.Bytes[4*offset+1]=buf[3*offset+1];
+                    frame.Bytes[4*offset+2]=buf[3*offset];
+                    frame.Bytes[4*offset+3]=255;
+                }
             long begin=Stopwatch.GetTimestamp();
             var raw=engine.Infer(frame);
             timings.Add(Stopwatch.GetElapsedTime(begin).TotalMilliseconds);
-            // The source contains no full faces. Simulate a stable upstream
-            // registration so the two filters see exactly the same ROI result.
-            var f=new Observation { Present=1,Confidence=1,Nose=new(40,22,1),Tongue=raw.Tongue };
+            if(raw.Seen) seen++;
+            if(raw.Metrics.DetailCount>0) crops++;
+            // Bypass the face detector only for isolated, pre-aligned ROIs.
+            var f=background!=null?raw:new Observation { Present=1,Confidence=1,Nose=new(40,22,1),Tongue=raw.Tongue };
             single.Add(label,Motion.Map(f,default,neutral,false).Tongue);
             var t=filter.At(time,new(f,time),null,neutral,false,TrackingMode.Face).Tongue;
             filtered.Add(label,t);
@@ -248,7 +313,9 @@ internal static class TongueAssay
         int median=runs==0?0:durations[runs/2];
         Console.WriteLine($"False activation runs {runs}, median/longest {median}/{longest} frames");
         timings.Sort();
-        Console.WriteLine($"ROI observations {timings.Count} median {timings[timings.Count/2]:F3} ms "+
+        if(background!=null) Console.WriteLine($"Composite face {seen}/{timings.Count}, mouth processed {crops}");
+        string kind=background==null?"ROI":"Composite";
+        Console.WriteLine($"{kind} observations {timings.Count} median {timings[timings.Count/2]:F3} ms "+
             $"p95 {timings[timings.Count*95/100]:F3} ms, unpaced replay {timings.Count/elapsed.TotalSeconds:F1}/s "+
             $"process CPU {cores:F2} cores");
     }

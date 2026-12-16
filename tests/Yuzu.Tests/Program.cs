@@ -411,6 +411,12 @@ if(args is ["--tongue-stress",var stressModel,var pixelsDir,var groupStress,var 
     TongueAssay.Stress(stressModel,pixelsDir,groupStress,stressDevice);
     return;
 }
+if(args is [var contextMode,var backdropModels,var contextModel,var contextCache,var contextSplit,var contextBackend] &&
+   contextMode is "--tongue-context" or "--tongue-lit")
+{
+    TongueAssay.Run(contextModel,contextCache,contextSplit,contextBackend,backdropModels,contextMode=="--tongue-lit");
+    return;
+}
 if(args is ["--tongue-assay",var tongueModel,var cacheDir,var split,var assayDevice])
 {
     TongueAssay.Run(tongueModel,cacheDir,split,assayDevice);
