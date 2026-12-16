@@ -183,6 +183,7 @@ public partial class App
         await Until(()=>!w.Busy,"compile models",60000);
         Check(w.CurrentStep==3,w.CurrentError+" / "+w.BackendInfo.Text);
         Check(runtime.Session!.FaceState.Actual.StartsWith("CPU") && runtime.Session.PoseState.Actual.StartsWith("CPU"),"CPU execution");
+        var calibrationTimer=Stopwatch.StartNew();
         Press(w.Next);
         long lastMark=-1;
         bool Calibrated()
@@ -194,11 +195,12 @@ public partial class App
                 var s=runtime.Session;
                 var f=s?.Face; var p=s?.Pose;
                 File.AppendAllText(Path.Combine(output,"timing.txt"),
-                    $"sample={w.Samples.Value} face={f?.Milliseconds:F1}ms age={now-f?.Time} pose={p?.Milliseconds:F1}ms age={now-p?.Time} {w.CalibrationInfo.Text}\n");
+                    $"elapsed={calibrationTimer.ElapsedMilliseconds}ms sample={w.Samples.Value} face={f?.Milliseconds:F1}ms age={now-f?.Time} pose={p?.Milliseconds:F1}ms age={now-p?.Time} {w.CalibrationInfo.Text}\n");
             }
             return w.Calibrated && w.CurrentStep==4;
         }
         await Until(Calibrated,"calibration");
+        Mark($"first calibration in {calibrationTimer.ElapsedMilliseconds} ms");
         await Until(()=>w.FinalState.Text.Contains("CPU") && w.MouthState.Text.Contains("口型信号"),"live device and mouth indicators");
         await Until(()=>w.LastPose.Smile<.03f && w.LastPose.Lips.Max<.02f,"settled face after first calibration");
         Snapshot((FrameworkElement)w.Content,Path.Combine(output,"tracking-cropped.png"));
@@ -240,9 +242,13 @@ public partial class App
             "uncropped forearms and wrists");
         Press(w.Previous);
         await Until(()=>w.CurrentStep==3 && !w.Busy && w.Next.IsEnabled,"recalibration page");
+        await Until(()=>w.Tracking.Text.Contains("手肘 2 / 2") && w.Tracking.Text.Contains("手腕 2 / 2"),"updated joint counters");
         Snapshot((FrameworkElement)w.Content,Path.Combine(output,"calibration.png"));
+        lastMark=-1;
+        calibrationTimer.Restart();
         Press(w.Next);
         await Until(Calibrated,"full arm calibration");
+        Mark($"full arm recalibration in {calibrationTimer.ElapsedMilliseconds} ms");
         await Until(()=>w.FinalState.Text.Contains("手臂已校准") && w.FinalState.Text.Contains("CPU") &&
             w.MouthState.Text.Contains("口型信号") && w.LastPose.Lips.Max<.02f && w.LastPose.Smile<.03f,
             "both elbows calibrated and face at rest");

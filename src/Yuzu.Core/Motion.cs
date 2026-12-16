@@ -205,20 +205,30 @@ public sealed class Calibration
     {
         history.RemoveAll(s=>now-s.Time>900);
         if(history.Count==0 || history[^1].Time<sample.Time) history.Add(sample);
-        if(history.Count>32) history.RemoveAt(0);
+        if(history.Count>64) history.RemoveAt(0);
     }
     public int Count => samples.Count;
     public string Hint { get; private set; }="正视镜头，睁眼闭嘴，双肩放松，手肘自然下垂。";
     public Neutral? Add(Sample? face, Sample? pose, long now)
     {
-        if (face==null || pose==null || !face.Current(now,250) || !pose.Current(now,350) ||
-            !face.Data.Seen || !pose.Data.Seen)
+        // A slow lane may briefly expire just before its next result. Keep
+        // collecting the other lane so that we can match by exposure time.
+        // An explicit observation of an empty scene breaks the history.
+        if (face is { Data.Seen:false } || pose is { Data.Seen:false })
         {
             faces.Clear(); poses.Clear();
             Hint="请让脸和双肩同时出现在画面里。";
             return null;
         }
-        Collect(faces,face,now); Collect(poses,pose,now);
+        bool faceFresh=face!=null && face.Current(now,250);
+        bool poseFresh=pose!=null && pose.Current(now,350);
+        if (faceFresh) Collect(faces,face!,now);
+        if (poseFresh) Collect(poses,pose!,now);
+        if (face==null || pose==null || !faceFresh || !poseFresh)
+        {
+            Hint="正在等待两路新的识别结果，请保持放松。";
+            return null;
+        }
         if (face.Time<=lastFace || pose.Time<=lastPose) return null;
         if(face.Time>pose.Time)
         {

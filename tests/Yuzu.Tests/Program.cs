@@ -72,6 +72,45 @@ static void CheckMotion()
         paired=slow.Add(new(f,time+320,30),new(Pose(),stamp,340),time+360);
     }
     Require(paired is {Valid:true},"pair delayed pose with the matching earlier face");
+    // Inference completion gaps can temporarily leave the slow lane stale.
+    // The next result must pair with a frame seen during that gap. Test both
+    // directions, including rates well below the normal 15/30 fps targets.
+    var relaxed=Pose(); relaxed.ElbowL=new(441,384,1);
+    foreach(int period in new[]{360,380,460,600})
+    foreach(bool slowBody in new[]{true,false})
+    {
+        var lag=new Calibration();
+        Neutral? settled=null;
+        for(long now=0;now<=period*10 && settled==null;now+=20)
+        {
+            long delayed=(now/period-1)*period;
+            Sample? Lane(Observation data,bool heavy)
+            {
+                long stamp=heavy?delayed:now-20;
+                return stamp<0?null:new(data,stamp,heavy?period-20:18);
+            }
+            settled=lag.Add(Lane(f,!slowBody),Lane(relaxed,slowBody),now);
+            Require(lag.Count<=now/period,"one exposure counted more than once");
+        }
+        Require(settled is {Valid:true,ElbowsCalibrated:true} && lag.Count==Calibration.Needed,
+            $"delayed calibration period={period} slowBody={slowBody}");
+    }
+    var stopped=new Calibration();
+    for (long now=0;now<=3000;now+=20)
+        Require(stopped.Add(new(f,now),new(relaxed,0,480),now)==null,"frozen pose cannot complete");
+    Require(stopped.Count==1,"frozen exposure counted once");
+    stopped.Add(new(f,3100),new(relaxed,3100),3100);
+    Require(stopped.Count==1,"long interruption restarts the sample batch");
+    var scene=new Calibration();
+    scene.Add(new(f,0),null,0);
+    scene.Add(new(default,100),null,100);
+    scene.Add(new(f,400),new(relaxed,0,400),400);
+    Require(scene.Count==0,"do not pair through an observed empty scene");
+    var expired=new Calibration();
+    expired.Add(new(f,0),null,0);
+    expired.Add(new(f,940),new(relaxed,160,520),940);
+    Require(expired.Count==0,"evict history older than 900 ms despite close timestamps");
+    Console.WriteLine("PASS staggered 360..600 ms face or pose, freeze, empty scene, history cutoff");
     var frozen=new Sample(f,100,10000);
     Require(!frozen.Current(1100,350),"never revive stale results");
     Require(DemoMotion.At(-1)==Rig.Neutral && DemoMotion.At(DemoMotion.Duration)==Rig.Neutral,"demo neutral endpoints");
