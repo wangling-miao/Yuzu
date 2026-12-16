@@ -1,4 +1,5 @@
 #include "detail.hpp"
+#include "amd.hpp"
 #include "landmarks.hpp"
 #include <openvino/openvino.hpp>
 #include <chrono>
@@ -37,6 +38,7 @@ bool matches(const std::string& name,const std::string& family) {
 }
 
 struct Network {
+    std::unique_ptr<AmdModel> amd;
     ov::CompiledModel model;
     ov::InferRequest request;
     std::string actual;
@@ -88,11 +90,19 @@ struct Network {
             throw std::runtime_error(file.filename().u8string()+" ["+device+"]: "+ex.what());
         }
     }
-    float* input() { return request.get_input_tensor().data<float>(); }
-    const float* output(size_t i=0) { return request.get_output_tensor(i).data<float>(); }
-    void infer() { request.infer(); }
+    float* input() { return amd?amd->data.data():request.get_input_tensor().data<float>(); }
+    const float* output(size_t i=0) {
+        if(amd) { check(i==0,"invalid output"); return amd->output.data(); }
+        return request.get_output_tensor(i).data<float>();
+    }
+    void infer() {
+        if(amd) amd->infer();
+        else request.infer();
+    }
 };
 } // namespace
+
+struct yz_amd { std::shared_ptr<AmdRuntime> owner; };
 
 struct yz_engine {
     ov::Core core;
@@ -100,6 +110,12 @@ struct yz_engine {
     Network primary,mesh,blend;
     std::string label;
 
+    yz_engine(int type,const yz_amd& provider,const fs::path& path):kind(type) {
+        if(kind==YUZU_POSE) primary.amd=compile_amd(provider.owner,path,{1,3,640,640},{1,56,8400});
+        else if(kind==YUZU_TONGUE) primary.amd=compile_amd(provider.owner,path,{1,3,tongue_side,tongue_side},{1,16});
+        else throw std::runtime_error("AMD NPU 需要 ONNX 模型");
+        label=primary.amd->actual;
+    }
     yz_engine(int type,const std::string& device,const fs::path& path):kind(type) {
         if (kind==YUZU_FACE) {
             primary.init(core,path/"face_detector.tflite",device,{1,128,128,3},{{1,896,16},{1,896,1}});
@@ -244,6 +260,25 @@ int yz_create(uint32_t abi,int kind,const char* device,const char* path,yz_engin
         *out=engine.release();
     });
 }
+int yz_amd_open(uint32_t abi,void* get_api_base,const char* provider,yz_amd** out,char* msg,uint32_t cap) {
+    if(out) *out=nullptr;
+    return guarded(msg,cap,[&]{
+        check(abi==YUZU_ABI && get_api_base && provider && *provider && out,"invalid Windows ML arguments");
+        auto runtime=std::make_unique<yz_amd>();
+        runtime->owner=open_amd(get_api_base,fs::u8path(provider));
+        *out=runtime.release();
+    });
+}
+int yz_amd_create(uint32_t abi,yz_amd* provider,int kind,const char* path,yz_engine** out,char* msg,uint32_t cap) {
+    if(out) *out=nullptr;
+    return guarded(msg,cap,[&]{
+        check(abi==YUZU_ABI && provider && path && *path && out,"invalid AMD NPU arguments");
+        auto engine=std::make_unique<yz_engine>(kind,*provider,fs::u8path(path));
+        write_text(msg,cap,engine->label);
+        *out=engine.release();
+    });
+}
+void yz_amd_close(yz_amd* provider) { delete provider; }
 uint32_t yz_sample_bytes() { return sizeof(yz_sample); }
 uint32_t yz_motion_bytes() { return sizeof(yz_motion_sample); }
 uint32_t yz_live_bytes() { return sizeof(yz_live_sample); }

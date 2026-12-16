@@ -17,6 +17,7 @@ extern "C" {
 #define YUZU_ABI 1u
 enum { YUZU_FACE = 1, YUZU_POSE = 2, YUZU_PALM = 3, YUZU_TONGUE = 4, YUZU_HAND = 5 };
 typedef struct yz_engine yz_engine;
+typedef struct yz_amd yz_amd;
 
 // Positions in original, unmirrored image pixels. Right = +X, down = +Y.
 // Pose and face name the subject's anatomical side. Scores range from 0 to 1.
@@ -82,6 +83,14 @@ YUZU_API uint32_t yz_abi(void);
 YUZU_API int yz_probe(char* message, uint32_t capacity);
 YUZU_API int yz_create(uint32_t abi, int kind, const char* device, const char* path,
                        yz_engine** handle, char* message, uint32_t capacity);
+// Optional Windows ML path. The calling host validates and pins the ORT
+// module, passes its OrtGetApiBase export and the certified catalog DLL.
+// Only ONNX POSE and TONGUE are eligible. An engine keeps its EP alive.
+YUZU_API int yz_amd_open(uint32_t abi, void* get_api_base, const char* provider,
+                        yz_amd** result, char* message, uint32_t capacity);
+YUZU_API int yz_amd_create(uint32_t abi, yz_amd* provider, int kind, const char* path,
+                          yz_engine** handle, char* message, uint32_t capacity);
+YUZU_API void yz_amd_close(yz_amd* provider);
 YUZU_API int yz_run(yz_engine* handle, const uint8_t* bgra, uint32_t bytes,
                     int width, int height, int stride, yz_result* result,
                     uint32_t result_bytes, char* message, uint32_t capacity);

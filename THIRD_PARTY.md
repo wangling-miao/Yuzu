@@ -2,6 +2,10 @@
 
 Yuzu 本身使用 [AGPL-3.0-only](LICENSE)。应用、测试、原生推理代码、打包脚本、原创图标及文档与正式版本对应的源码均在 [Yuzu 项目](https://github.com/wangling-miao/Yuzu) 提供。二进制包的 SOURCE.txt 指向构建提交。下列独立组件保留自己的许可及声明，许可不延伸到用户选取的外部角色。
 
+## 可选 Windows ML 后端
+
+构建时从 [ONNX Runtime v1.26.0](https://github.com/microsoft/onnxruntime/tree/v1.26.0/include/onnxruntime/core/session) 获取五个经 SHA-256 校验的接口头文件。Copyright (c) Microsoft Corporation，见 [MIT 许可](docs/ONNX-Runtime-MIT.txt)。Windows ML 运行库、AMD 执行提供程序和系统驱动均不随应用分发。
+
 ## 面部模型与索引
 
 从 Google 的 [Face Landmarker float16/1](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) 只取以下三个未修改的模型。模型卡列出 Apache License 2.0。包内不分发几何元数据或整个 task 包。

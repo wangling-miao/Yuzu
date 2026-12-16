@@ -1,4 +1,5 @@
 #include "detail.hpp"
+#include "amd.hpp"
 #include "landmarks.hpp"
 #include <iostream>
 #include <string>
@@ -8,6 +9,24 @@
 using namespace yz;
 #define REQUIRE(x) do { if (!(x)) throw std::runtime_error("failed: " #x); } while(false)
 static bool near(float a, float b) { return std::abs(a-b)<.01f; }
+static void placement_contract() {
+    REQUIRE(amd_device(amd_ep,true,0x1022) && amd_device(amd_ep,true,0x1002));
+    REQUIRE(!amd_device(amd_ep,false,0x1002) && !amd_device(amd_ep,true,0x8086));
+    REQUIRE(!amd_device("DmlExecutionProvider",true,0x1022));
+    REQUIRE(require_exclusive_amd({{amd_ep,23},{amd_ep,7}})==30);
+    auto reject=[](std::vector<Partition> graph) {
+        try { require_exclusive_amd(graph); } catch(const std::exception&) { return true; }
+        return false;
+    };
+    REQUIRE(reject({}) && reject({{amd_ep,0}}));
+    REQUIRE(reject({{amd_ep,23},{"CPUExecutionProvider",1}}) && reject({{"DmlExecutionProvider",32}}));
+    char msg[256]{};
+    yz_amd* provider=nullptr;
+    yz_engine* engine=nullptr;
+    REQUIRE(yz_amd_open(1,nullptr,".",&provider,msg,sizeof(msg))!=0 && !provider);
+    REQUIRE(yz_amd_create(1,provider,YUZU_POSE,".",&engine,msg,sizeof(msg))!=0 && !engine);
+    yz_amd_close(nullptr);
+}
 static void detail_contract() {
     REQUIRE(yz_live_bytes()==1288 && sizeof(yz_live_sample)==1288);
     REQUIRE(offsetof(yz_live_sample,diagnostics)==1256 && sizeof(yz_diagnostics)==32);
@@ -128,6 +147,7 @@ static void geometry() {
 }
 int main(int argc,char** argv) {
     try {
+        placement_contract();
         REQUIRE(yz_abi()==1 && sizeof(yz_result)==120);
         char msg[4096]{};
         yz_engine* handle=nullptr;

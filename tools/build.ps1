@@ -32,6 +32,8 @@ if ((Get-FileHash $wheel -Algorithm SHA256).Hash -ne '4820625a8b4e1070738ada559b
 }
 [IO.Compression.ZipFile]::ExtractToDirectory($wheel,"$build/sdk")
 $ov = Join-Path $build 'sdk/openvino'
+python tools/ort_headers.py "$build/ort-headers"
+Assert-ExitCode
 python tools/fetch_models.py "$test" --test-pose
 Assert-ExitCode
 python tools/atlas_fixture.py "$test/atlas.glb"
@@ -54,7 +56,7 @@ $generator = switch (([version]$installation.installationVersion).Major) {
     default { throw "Unsupported Visual Studio version $($installation.installationVersion)" }
 }
 Write-Host "MSVC generator: $generator"
-cmake -S native -B "$build/native" -G $generator -A x64 "-DOpenVINO_DIR=$ov/cmake" "-DYUZU_TEST_MODELS=$test"
+cmake -S native -B "$build/native" -G $generator -A x64 "-DOpenVINO_DIR=$ov/cmake" "-DYUZU_TEST_MODELS=$test" "-DYUZU_ORT_INCLUDE=$build/ort-headers"
 Assert-ExitCode
 cmake --build "$build/native" --config Release --parallel 2
 Assert-ExitCode
