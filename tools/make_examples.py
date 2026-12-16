@@ -314,6 +314,21 @@ def draw(robot,path):
     z=.887 if robot else .754
     oval(lip,"80FCF0" if robot else "793337",(0,-.528,z),(.152,.031,.019))
     oval(lip,"CAFFFF" if robot else "F89491",(0,-.542,z+.016),(.093,.011,.013))
+    # At rest this patch sits behind the lips. Each tip displacement
+    # combines with tongueOut, independently of the jaw and lip shapes.
+    m.node("Lingual",h,(0,0,0))
+    def tip(y):
+        return min(1,max(0,(-.527-y)/.027))
+    m.targets["Lingual"]={
+        "tongueOut":lambda x,y,q:(1.13*x,-.154*tip(y),.094+.134*tip(y)+2.35*(q-z+.057)),
+        "tongueLeft":lambda x,y,q:(.144*tip(y),.073*tip(y),0),
+        "tongueRight":lambda x,y,q:(-.144*tip(y),.073*tip(y),0),
+        "tongueUp":lambda x,y,q:(0,.304*tip(y),.048*tip(y)),
+        "tongueDown":lambda x,y,q:(0,-.098*tip(y),.013*tip(y))}
+    oval("Lingual","DA415B",(0,-.540,z-.057),(.041,.014,.008),quality=10)
+    oval("Lingual","FC8190",(0,-.541,z-.054),(.037,.012,.006),quality=10)
+    oval("Lingual","C14363",(0,-.537,z-.048),(.002,.006,.001))
+    oval("Lingual","FFD3BB",(-.019,-.547,z-.049),(.006,.0016,.001))
     # Scarf and enamel hex badge.
     oval("Root","E24832",(.308,-1.406,.485),(.133,.333,.075),.332)
     oval("Root",amber,(0,-1.178,.609),(.132,.132,.045),quality=5)

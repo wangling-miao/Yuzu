@@ -41,13 +41,15 @@ public static class DemoMotion
         float sayE=Pulse(5.65f,6.66f,.27f);
         float seal=Pulse(6.55f,7.24f,.21f);
         float nod=Pulse(6.88f,7.84f,.46f);
+        float tongue=Pulse(7.16f,8,.18f)*.83f;
         float sway=MathF.Sin((seconds-.9f)*MathF.Tau*1.6f);
         return Rig.Neutral with {
             Yaw=-11*gaze,Roll=-6*gaze,Pitch=10*nod-3*wave,
             LeftEye=blink,RightEye=wink+blink,
             Right=new(.10f*wave,12+77*wave,6+(159+18*sway)*wave,.14f*wave),
-            Jaw=.17f*happy+.75f*sayA+.36f*sayO+.06f*sayU+.13f*sayE,
+            Jaw=.17f*happy+.75f*sayA+.36f*sayO+.06f*sayU+.13f*sayE+.34f*tongue,
             Smile=.62f*happy+.18f*sayE+.42f*nod,
+            Tongue=new(tongue,tongue*(1-2*Curve(7.33f,7.79f))*.82f,-.21f*tongue),
             Lips=new(.8f*sayO,.82f*sayU,.67f*sayE,.67f*sayE,.84f*seal)
         };
     }

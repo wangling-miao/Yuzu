@@ -2,7 +2,8 @@ using System.Numerics;
 
 namespace Yuzu.Core;
 
-public enum Expression { LeftBlink, RightBlink, Blink, Jaw, Smile, Funnel, Pucker, StretchLeft, StretchRight, Stretch, Close }
+public enum Expression { LeftBlink, RightBlink, Blink, Jaw, Smile, Funnel, Pucker, StretchLeft, StretchRight, Stretch, Close,
+    TongueOut, TongueLeft, TongueRight, TongueUp, TongueDown }
 public sealed record Surface(Vector4 Tint, byte[]? Image, Vector2[]? UV, Vector4[]? Colors, bool Unlit, float AlphaCutoff)
 {
     // glTF RGB factors and vertex colors are linear. Texture RGB is decoded
@@ -42,6 +43,7 @@ public sealed partial class Avatar
             if(Supports(Expression.Pucker)) names.Add("噘嘴");
             if(SeparateStretch || Supports(Expression.Stretch)) names.Add("拉伸嘴角");
             if(Supports(Expression.Close)) names.Add("闭唇");
+            if(Supports(Expression.TongueOut)) names.Add("舌头");
             if(HasSmile) names.Add("微笑");
             return string.Join("、",names);
         }
@@ -162,6 +164,12 @@ public sealed partial class Avatar
         mix[(int)Expression.RightBlink]=rig.LeftEye;
         mix[(int)Expression.Blink]=IndependentBlink?0:Math.Max(rig.LeftEye,rig.RightEye);
         mix[(int)Expression.Jaw]=rig.Jaw;
+        var tongue=Supports(Expression.TongueOut)?rig.Tongue.Bounded():default;
+        mix[(int)Expression.TongueOut]=tongue.Out;
+        mix[(int)Expression.TongueLeft]=Math.Max(0,tongue.Horizontal);
+        mix[(int)Expression.TongueRight]=Math.Max(0,-tongue.Horizontal);
+        mix[(int)Expression.TongueUp]=Math.Max(0,tongue.Vertical);
+        mix[(int)Expression.TongueDown]=Math.Max(0,-tongue.Vertical);
         mix[(int)Expression.Smile]=rig.Smile;
         var mouth=rig.Lips;
         mix[(int)Expression.Funnel]=mouth.Funnel;

@@ -1,0 +1,95 @@
+using System.Numerics;
+using Yuzu.Core;
+
+namespace Yuzu.Tests;
+
+internal static class TongueTests
+{
+    static void Require(bool ok,string detail)
+    {
+        if(!ok) throw new InvalidOperationException("tongue: "+detail);
+    }
+
+    static Observation Face(TongueInput input)=>new() { Present=1,Confidence=.98f,Nose=new(320,150,1),
+        Geometry=new(new(320,220,1),140,default,default), Tongue=input };
+
+    public static void Run(string folder)
+    {
+        var f=Face(default);
+        f.Jaw=f.Smile=f.BlinkLeft=1;
+        f.Lips=new(1,1,1,1,1,1,.43f,.25f);
+        var zero=new Neutral();
+        var smooth=new Smoother();
+        for(int i=0;i<12;i++)
+            Require(smooth.At(i*33,new(f,i*33),null,zero,false).Tongue==default,"speech or jaw leak");
+
+        f.Tongue=new(.99f,.62f,.72f,-.36f,320,192,340,202);
+        var one=new Sample(f,400);
+        for(int i=0;i<4;i++)
+            Require(smooth.At(400+10*i,one,null,zero,false).Tongue==default,"duplicate exposures counted");
+        var initial=smooth.At(433,new(f,433),null,zero,false);
+        Require(initial.Tongue.Out>0 && initial.Tongue.Out<.2f,"onset");
+        var mirrored=Motion.Map(f,default,zero,true);
+        var unmirrored=Motion.Map(f,default,zero,false);
+        Require(mirrored==unmirrored.Reflect() && mirrored.Tongue.Horizontal<0 && mirrored.Tongue.Vertical<0,
+            "mirror swaps only horizontal component");
+        var rig=Rig.Neutral;
+        long now=433;
+        foreach(float e in new[]{.18f,.34f,.55f,.76f,.98f,.77f,.43f,.22f})
+        {
+            f.Tongue=f.Tongue with { Extension=e };
+            for(int n=0;n<8;n++)
+            {
+                now+=33;
+                rig=smooth.At(now,new(f,now),null,zero,false);
+                Require(float.Hypot(rig.Tongue.Horizontal,rig.Tongue.Vertical)<=rig.Tongue.Out+.001f,"direction bound");
+            }
+            Require(Math.Abs(rig.Tongue.Out-Math.Clamp((e-.09f)*1.23f,0,1))<.01f,"continuous extension");
+        }
+        Require(rig.Jaw>.45f && rig.RightEye==1 && rig.Tongue.Out>.1f,"independent eye and mouth shapes");
+        f.Tongue=f.Tongue with { Extension=.84f,Score=.85f };
+        for(int n=0;n<7;n++) rig=smooth.At(now+=33,new(f,now),null,zero,false);
+        Require(rig.Tongue.Out>.84f,"hysteresis");
+        var palms=new Observation { Present=1, Confidence=.94f };
+        palms.FirstHand.Score=.94f;
+        palms.FirstHand.Image[0]=new(330,230,0);
+        palms.FirstHand.Image[1]=new(319,185,0);
+        for(int n=0;n<10;n++) rig=smooth.At(now+=33,new(f,now),null,zero,false,TrackingMode.Face,new(palms,now));
+        Require(rig.Tongue.Out<.004f,"visible hand occlusion");
+        for(int n=0;n<7;n++) rig=smooth.At(now+=33,new(f,now),null,zero,false);
+        Require(rig.Tongue==default,"low confidence re-entry");
+        f.Tongue=f.Tongue with { Score=1 };
+        for(int n=0;n<7;n++) rig=smooth.At(now+=33,new(f,now),null,zero,false);
+        f.Yaw=57;
+        for(int n=0;n<11;n++) rig=smooth.At(now+=33,new(f,now),null,zero,false);
+        Require(rig.Tongue==default,"oblique view release");
+        f.Yaw=0;
+        for(int n=0;n<8;n++) rig=smooth.At(now+=33,new(f,now),null,zero,false);
+        Require(rig.Tongue.Out>.72f,"reacquisition");
+        for(int n=0;n<10;n++) rig=smooth.At(now+=33,null,null,zero,false);
+        Require(rig.Tongue==default,"lost face release");
+        Require(Motion.Map(Face(new(1,float.NaN,0,0)),default,zero,false).Tongue==default,"non-finite rejection");
+
+        foreach(string file in new[]{"Mint.glb","Orbit.glb"})
+        {
+            var avatar=Glb.Load(Path.Combine(folder,file));
+            var parts=avatar.Parts.Where(p=>p.Shapes.Any(s=>s.Channel==Expression.TongueOut)).ToArray();
+            Require(parts.Length>0,"morph bindings");
+            Vector3 Centre(Rig pose)
+            {
+                avatar.Apply(pose);
+                var v=avatar.Vertices(parts[0]);
+                return v.Aggregate(Vector3.Zero,(x,y)=>x+y)/v.Length;
+            }
+            var rest=Centre(Rig.Neutral);
+            Vector3 At(float h,float v)=>Centre(Rig.Neutral with {Tongue=new(.92f,h,v),Jaw=.7f,LeftEye=1});
+            var back=At(0,0);
+            Require(back.Z>rest.Z+.1f && At(.8f,0).X>At(-.8f,0).X+.075f && At(0,.8f).Y>At(0,-.8f).Y+.081f,
+                "tip vertices "+file);
+            Require(avatar.Weight(Expression.TongueDown)>.7f && avatar.Weight(Expression.TongueUp)==0 &&
+                avatar.Weight(Expression.Jaw)==.7f && avatar.Weight(Expression.RightBlink)==1,"mix "+file);
+            Require(Centre(Rig.Neutral)==rest,"neutral restore "+file);
+        }
+        Console.WriteLine("PASS tongue distinct frames, 8 extension steps, occlusion, rest, mirror, morph and skin");
+    }
+}

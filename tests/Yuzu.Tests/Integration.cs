@@ -117,6 +117,30 @@ internal static class Integration
             catch(InvalidDataException) { return; }
             throw new InvalidOperationException("bad model accepted");
         }
+        var custom=Build(root=>{
+            int mesh=root["nodes"]![13]!["mesh"]!.GetValue<int>();
+            root["meshes"]![mesh]!.AsObject().Remove("extras");
+            var names=new JsonObject();
+            int index=0;
+            foreach(string name in new[]{"Tongue_Out","tongue.L","tongue.R","TongueUp","TongueDown"})
+                names[name]=new JsonObject{["morphTargetBinds"]=new JsonArray(
+                    new JsonObject{["node"]=13,["index"]=index++,["weight"]=.75f})};
+            root["extensions"]=new JsonObject{["VRMC_vrm"]=new JsonObject{
+                ["humanoid"]=new JsonObject{["humanBones"]=new JsonObject()},
+                ["expressions"]=new JsonObject{["custom"]=names}}};
+        });
+        if(!custom.Supports(Expression.TongueOut) || !custom.Supports(Expression.TongueLeft) ||
+            !custom.Supports(Expression.TongueRight) || !custom.Supports(Expression.TongueUp) ||
+            !custom.Supports(Expression.TongueDown))
+            throw new InvalidOperationException("VRM custom expression mapping");
+        var legacy=Build(root=>{
+            int mesh=root["nodes"]![13]!["mesh"]!.GetValue<int>();
+            root["meshes"]![mesh]!.AsObject().Remove("extras");
+        });
+        var rest=legacy.Parts.Select(p=>legacy.Vertices(p).ToArray()).ToArray();
+        legacy.Apply(Rig.Neutral with { Tongue=new(.87f,0,-.8f) });
+        if(legacy.Supports(Expression.TongueOut) || legacy.Parts.Where((p,i)=>!legacy.Vertices(p).SequenceEqual(rest[i])).Any())
+            throw new InvalidOperationException("unnamed tongue channel affected legacy model");
         var noShoulders=Build(root=>{
             root["nodes"]![2]!["name"]="passiveCollarA";
             root["nodes"]![6]!["name"]="passiveCollarB";

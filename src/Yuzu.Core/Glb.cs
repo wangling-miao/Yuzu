@@ -184,6 +184,11 @@ public sealed class Glb
         "mouthstretchright" or "mouthstretchr"=>Expression.StretchRight,
         "mouthstretch"=>Expression.Stretch,
         "mouthclose" or "lipclose"=>Expression.Close,
+        "tongueout" or "tongueextend"=>Expression.TongueOut,
+        "tongueleft" or "tonguel"=>Expression.TongueLeft,
+        "tongueright" or "tonguer"=>Expression.TongueRight,
+        "tongueup"=>Expression.TongueUp,
+        "tonguedown"=>Expression.TongueDown,
         "happy" or "joy" or "smile" or "mouthsmile" or "mouthsmileleft" or "mouthsmileright"=>Expression.Smile,
         _=>null
     };
@@ -198,8 +203,14 @@ public sealed class Glb
             Need(active[i]);
             bones[name]=i;
         }
-        if (!vrm.TryGetProperty("expressions",out var expressions) || !expressions.TryGetProperty("preset",out var presets)) return;
-        foreach(var preset in presets.EnumerateObject())
+        if (!vrm.TryGetProperty("expressions",out var expressions)) return;
+        if(expressions.TryGetProperty("preset",out var presets)) AddBindings(presets);
+        if(expressions.TryGetProperty("custom",out var custom)) AddBindings(custom);
+    }
+
+    void AddBindings(J group)
+    {
+        foreach(var preset in group.EnumerateObject())
         {
             if (Channel(preset.Name) is not { } expression || !preset.Value.TryGetProperty("morphTargetBinds",out var shapes)) continue;
             foreach(var shape in shapes.EnumerateArray())

@@ -19,10 +19,10 @@ public readonly record struct LipPose(float Funnel, float Pucker, float StretchL
 }
 
 public readonly record struct Rig(float Yaw, float Pitch, float Roll, float LeftEye, float RightEye,
-                                  float Jaw, float Smile, Arm Left, Arm Right, LipPose Lips=default)
+                                  float Jaw, float Smile, Arm Left, Arm Right, LipPose Lips=default, TonguePose Tongue=default)
 {
     public static Rig Neutral => new(0,0,0,0,0,0,0,Arm.Rest(-1),Arm.Rest(1));
-    public Rig Reflect() => new(-Yaw,Pitch,-Roll,RightEye,LeftEye,Jaw,Smile,Right.Reflect(),Left.Reflect(),Lips.Reflect());
+    public Rig Reflect() => new(-Yaw,Pitch,-Roll,RightEye,LeftEye,Jaw,Smile,Right.Reflect(),Left.Reflect(),Lips.Reflect(),Tongue.Reflect());
 }
 
 public sealed record Neutral(
@@ -156,7 +156,7 @@ public static class Motion
                 Roll=Clamp(face.Roll-zero.Roll,40),
                 LeftEye=Blink(face.BlinkRight,zero.BlinkR,zero.ClosedR),
                 RightEye=Blink(face.BlinkLeft,zero.BlinkL,zero.ClosedL),
-                Jaw=mouth.jaw, Smile=mouth.smile, Lips=mouth.lips
+                Jaw=mouth.jaw, Smile=mouth.smile, Lips=mouth.lips, Tongue=TongueTracker.Decode(face.Tongue)
             };
         }
         if (pose.Seen && pose.ShoulderL.Visible && pose.ShoulderR.Visible &&
@@ -180,6 +180,7 @@ public sealed class Smoother
 {
     Rig current=Rig.Neutral;
     readonly HeadContinuity head=new();
+    readonly TongueTracker tongue=new();
     public long HeadMissingMilliseconds(long now)=>head.MissingFor(now);
     RaiseTracker raises=new();
     WristTracker wrists=new();
@@ -291,7 +292,8 @@ public sealed class Smoother
             F(p0.Close,p1.Close,tau));
         current=new(Head(current.Yaw,goal.Yaw),Head(current.Pitch,goal.Pitch),Head(current.Roll,goal.Roll),
             Eye(current.LeftEye,goal.LeftEye,ref closeL),Eye(current.RightEye,goal.RightEye,ref closeR),
-            F(current.Jaw,goal.Jaw,tau),F(current.Smile,goal.Smile,82),A(current.Left,goal.Left),A(current.Right,goal.Right),lips);
+            F(current.Jaw,goal.Jaw,tau),F(current.Smile,goal.Smile,82),A(current.Left,goal.Left),A(current.Right,goal.Right),lips,
+            tongue.Step(dt,now,face,palms,head.ChangedSubject));
         return mirror?current.Reflect():current;
     }
 }

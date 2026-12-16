@@ -367,6 +367,22 @@ if(args is ["--hand-pixels",var handDir])
     Gestures.Pixels(handDir,fp,pp,new());
     return;
 }
+if(args is ["--detail-rig",var detailFolder])
+{
+    string scratch=Directory.CreateTempSubdirectory("yuzu-rig-").FullName;
+    try
+    {
+        TongueTests.Run(detailFolder);
+        Integration.Variants(detailFolder,scratch);
+    }
+    finally { Directory.Delete(scratch,true); }
+    return;
+}
+if(args is ["--tongue-assay",var tongueModel,var cacheDir,var split,var assayDevice])
+{
+    TongueAssay.Run(tongueModel,cacheDir,split,assayDevice);
+    return;
+}
 if(args is ["--wrists",var examples])
 {
     WristTests.Controlled(examples);
@@ -404,6 +420,7 @@ string tmp=Directory.CreateTempSubdirectory("yuzu-test-").FullName;
 try
 {
     CheckMotion();
+    TongueTests.Run(args[1]);
     HeadTests.Controlled();
     WristTests.Controlled(args[1]);
     Gestures.Controlled();
