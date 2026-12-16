@@ -7,7 +7,7 @@ namespace Yuzu;
 
 public partial class App : Application
 {
-    readonly DispatcherTimer render=new(DispatcherPriority.Render) {Interval=TimeSpan.FromMilliseconds(33)};
+    readonly UiPulse render=new(33);
     readonly CancellationTokenSource exit=new();
     readonly Forms.ContextMenuStrip menu=new();
     readonly Forms.ToolStripMenuItem status=new("摄像头已关闭") { Enabled=false };

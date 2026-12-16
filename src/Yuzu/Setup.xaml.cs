@@ -9,10 +9,7 @@ namespace Yuzu;
 public partial class Setup : Window
 {
     readonly Runtime runtime;
-    // Input-priority timers can remain queued behind a continuously dirty
-    // software-rendered scene. Sample the latest exposure at normal priority;
-    // never enqueue one dispatcher action per camera frame.
-    readonly DispatcherTimer tick=new(DispatcherPriority.Normal) { Interval=TimeSpan.FromMilliseconds(33) };
+    readonly UiPulse tick=new(33);
     readonly CancellationTokenSource cancel=new();
     readonly List<string> characters=[Runtime.DefaultModel,Runtime.Bundled("Orbit")];
     readonly string[] names=["欢迎使用 Yuzu","检查摄像头","准备动作跟踪","校准姿势","试试跟随效果"];

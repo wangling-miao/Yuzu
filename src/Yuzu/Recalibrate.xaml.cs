@@ -9,7 +9,7 @@ public partial class Recalibrate:Window,IAsyncDisposable
     readonly Recalibration edit;
     readonly CalibrationPreview lease;
     readonly CancellationTokenSource cancel;
-    readonly DispatcherTimer timer=new(DispatcherPriority.Normal){Interval=TimeSpan.FromMilliseconds(33)};
+    readonly UiPulse timer=new(33);
     WriteableBitmap? bitmap;
     bool live;
     internal bool Saved { get; private set; }

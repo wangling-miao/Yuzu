@@ -45,7 +45,7 @@ public partial class DeviceSettings:Window
             SetChoices(draft,host.Available);
             Status.Text=host.Available.Amd?"已连接 AMD 组件。应用后会逐项试跑。":"请查看 AMD 组件状态";
         });
-        var timer=new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Normal) {Interval=TimeSpan.FromMilliseconds(750)};
+        var timer=new UiPulse(750);
         timer.Tick+=(_,_)=>{ if(!Busy && !closed) RefreshSpeeds(); };
         Loaded+=async (_,_)=>await Work("正在检查设备…",async ()=>{
             timer.Start();
