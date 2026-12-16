@@ -100,10 +100,18 @@ internal static class DetailInference
         using var bent=Synthetic.Draw(height:342,nearHands:1,foreground:true,curl:.68f);
         using var empty=new VideoFrame(320,240,0);
         empty.Bytes.AsSpan(0,empty.ByteCount).Fill(105);
-        var a=f.Infer(rest);var o=f.Infer(teeth);
-        Check(a.Seen && o.Seen && o.Jaw>a.Jaw+.16f && a.Metrics.DetailCount==1 &&
-            o.Metrics.DetailCount==1,"same-face tongue crop and expressions");
-        Console.WriteLine($"Generated rest/open no tongue P={a.Tongue.Score:F3}/{o.Tongue.Score:F3}");
+        using var extended=Synthetic.Draw(jaw:.44f,tongue:1,tongueUp:-1);
+        var a=f.Infer(rest);var o=f.Infer(teeth);var full=f.Infer(extended);
+        Console.WriteLine($"Generated rest/open/extended P={a.Tongue.Score:F3}/{o.Tongue.Score:F3}/{full.Tongue.Score:F3} "+
+            $"passes {a.Metrics.DetailCount}/{o.Metrics.DetailCount}/{full.Metrics.DetailCount}");
+        // A confident first observation is always checked horizontally
+        // reflected, including uncertain open mouths. This is still one
+        // camera exposure. A single pass cannot assert high confidence.
+        static bool MouthObserved(Observation sample)=>sample.Seen &&
+            (sample.Metrics.DetailCount==2 || sample.Metrics.DetailCount==1 && sample.Tongue.Score<.55f);
+        Check(MouthObserved(a) && MouthObserved(o) && o.Jaw>a.Jaw+.16f,"same-face tongue crop and expressions");
+        Check(full.Seen && full.Metrics.DetailCount==2 && full.Tongue.Score>=.94f &&
+            full.Tongue.Vertical<-.4f,"extended tip must be verified on both views");
         Check(a.Tongue.Score<.94f && o.Tongue.Score<.94f,"plain open mistaken for tongue");
         Check(f.Infer(empty).Metrics.DetailCount==0 && h.Infer(empty).Metrics.DetailCount==0,"no ROI on absence");
         var raisedBody=b.Infer(raised);
