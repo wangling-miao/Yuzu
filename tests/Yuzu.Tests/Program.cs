@@ -449,6 +449,11 @@ if(args is ["--model-cache",var nanoDir,var largeDir,var handTask])
     await PoseAssay.Cache(nanoDir,largeDir,handTask);
     return;
 }
+if(args is ["--pose-switch",var smallFolder,var extraFolder,var requested,var spanSeconds])
+{
+    await PoseSwitch.Run(smallFolder,extraFolder,Enum.Parse<Backend>(requested),int.Parse(spanSeconds));
+    return;
+}
 if(args is ["--pose-assay",var poseDirectory,var variant,var poseDevice])
 {
     PoseAssay.Run(poseDirectory,variant,poseDevice);
