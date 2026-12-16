@@ -146,14 +146,18 @@ internal static class Gestures
             lowFilter.At(t,new(face.Infer(low),t,0,640,342),new(pose.Infer(low),t,0,640,342),zero,false,TrackingMode.Raise,
                 new(palm.Infer(low),t,0,640,342));
         Assert(!lowFilter.LeftRaised && !lowFilter.RightRaised,"lowered palms should not raise hands");
+        float minPitch=0,maxPitch=0;
         foreach(float nod in new[]{-.5f,-.32f,.20f,.32f,.46f,.54f,.62f})
         {
             using var image=Synthetic.Draw(nod:nod);
             var data=face.Infer(image);
             var rig=Motion.Map(data,default,zero,false);
+            minPitch=Math.Min(minPitch,data.Pitch);
+            maxPitch=Math.Max(maxPitch,data.Pitch);
             Console.WriteLine($"CPU projected nod={nod:F2} estimatedPitch={data.Pitch:F2} neutralPucker={rig.Lips.Pucker:F3}");
             Assert(data.Seen && rig.Lips.Pucker<.12f,"pucker on synthetic neutral mouth");
         }
+        Assert(minPitch< -9 && maxPitch>17,"projection must exercise actual pitch changes");
         Console.WriteLine("PASS real CPU close crops without elbows, one/two/zero hands, lowered hands, mirrors and projected pitch");
     }
 }

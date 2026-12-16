@@ -19,7 +19,9 @@ internal sealed class Scene : Viewport3D
         ClipToBounds=true;
         IsHitTestVisible=false;
         var lights=new Model3DGroup();
-        lights.Children.Add(new AmbientLight(Color.FromRgb(188,184,199)));
+        // Lit surfaces supply the previous ambient tint themselves. This
+        // permits white ambient-only materials and lit parts in one mesh.
+        lights.Children.Add(new AmbientLight(Colors.White));
         lights.Children.Add(new DirectionalLight(Color.FromRgb(175,171,163),new(-.42,-.78,-1)));
         lights.Children.Add(new DirectionalLight(Color.FromRgb(85,89,122),new(.42,.3,-1)));
         lights.Freeze();

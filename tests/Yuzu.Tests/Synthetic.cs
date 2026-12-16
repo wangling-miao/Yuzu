@@ -83,9 +83,14 @@ static class Synthetic
         Spot(320,136,86,107,0x342422,0,.7);
         void Face(double x,double y,double rx,double ry,int color,double angle=0,double shade=0,double feather=.06)
         {
-            double projected=y*Math.Cos(nod)+Math.Sin(nod)*Math.Sqrt(Math.Max(0,1-y*y/10000-x*x/5500))*66;
+            // Keep the head silhouette fixed, project features on a rounded
+            // surface. A projecting nose moves farther than the cheeks.
+            bool baseFace=rx>55 && ry>55;
+            double depth=Math.Sqrt(Math.Max(0,1-y*y/10000-x*x/5500))*51;
+            if(Math.Abs(x)<13 && y>=8 && y<=27) depth+=17;
+            double projected=baseFace?y:y*Math.Cos(nod)+Math.Sin(nod)*depth;
             Spot(320+x*Math.Cos(roll)-projected*Math.Sin(roll),146+x*Math.Sin(roll)+projected*Math.Cos(roll),
-                rx,ry*Math.Cos(nod),color,angle+roll,shade,feather);
+                rx,baseFace?ry:ry*Math.Cos(nod),color,angle+roll,shade,feather);
         }
         for(int s=-1;s<=1;s+=2) Face(72*s,8,11,22,0xd18e70,s*.2,.4);
         Face(0,1,73,95,0xe5a881,0,.52);

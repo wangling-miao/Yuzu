@@ -220,7 +220,13 @@ internal sealed class SurfaceRenderer
                 paint=new SolidColorBrush(Color.FromScRgb(tint.W,tint.X,tint.Y,tint.Z));
             }
         }
-        Material material=surface.Unlit ? new EmissiveMaterial(paint) : new DiffuseMaterial(paint);
+        // WPF EmissiveMaterial alone writes additive RGB but no coverage on
+        // transparent render targets. Use a single alpha-bearing diffuse pass.
+        // White ambient and zero directional response reproduce unlit glTF.
+        Material material=new DiffuseMaterial(paint) {
+            AmbientColor=surface.Unlit?Colors.White:Color.FromRgb(188,184,199),
+            Color=surface.Unlit?Colors.Black:Colors.White
+        };
         material.Freeze();
         return material;
     }

@@ -10,7 +10,17 @@ internal sealed class AvatarCheck
     internal sealed record Frame(RenderTargetBitmap Bitmap,byte[] Pixels,int Solid,int White,int Colorful)
     {
         public string Summary=>Solid==0 ? "没有可见像素" : $"彩色 {Colorful/(double)Solid:P1}　白色 {White/(double)Solid:P1}";
-        public string Detail=>$"opaque={Solid} white={White} color={Colorful}";
+        public int ZeroAlphaRgb
+        {
+            get
+            {
+                int n=0;
+                for(int i=0;i<Pixels.Length;i+=4)
+                    if(Pixels[i+3]==0 && (Pixels[i]>0 || Pixels[i+1]>0 || Pixels[i+2]>0)) n++;
+                return n;
+            }
+        }
+        public string Detail=>$"opaque={Solid} white={White} color={Colorful} RGBwithZeroAlpha={ZeroAlphaRgb}";
         public int Changed(Frame other)
         {
             int changed=0;
@@ -61,7 +71,7 @@ internal sealed class AvatarCheck
             // to a selected model in the app.
             foreach(GeometryModel3D piece in character.Model.Children)
             {
-                if(piece.Material is not EmissiveMaterial { Brush:ImageBrush source }) continue;
+                if(piece.Material is not DiffuseMaterial { Brush:ImageBrush source }) continue;
                 var brush=source.Clone();
                 brush.ViewportUnits=BrushMappingMode.RelativeToBoundingBox;
                 piece.Material=piece.BackMaterial=new EmissiveMaterial(brush);

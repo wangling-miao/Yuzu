@@ -65,7 +65,7 @@ public partial class App
         string colors=$"relative {control.Detail} RGB={older}\nabsolute {actual.Detail} RGB={rgb} winkChanged={actual.Changed(wink)}";
         File.WriteAllText(Path.Combine(output,"atlas.txt"),colors);
         Check(quadrant && actual.Solid>10000 && actual.Colorful>actual.Solid*.94 &&
-            actual.White<actual.Solid*.01 && actual.Pixels[3]==0 && actual.Changed(wink)>500,
+            actual.White<actual.Solid*.01 && actual.ZeroAlphaRgb==0 && actual.Pixels[3]==0 && actual.Changed(wink)>500,
             "unlit PNG atlas must be red/green/blue/yellow on transparent background "+colors);
         Mark("shared UV atlas WPF on transparent desktop: "+colors);
         var mintCheck=new AvatarCheck(Runtime.DefaultModel);
