@@ -168,6 +168,29 @@ static void geometry() {
     REQUIRE(r.present && near(r.wrist_l.x,83.f*1280/192) && near(r.wrist_r.x,111.f*1280/192));
     REQUIRE(near(extra.first.middle.y,288) && near(extra.first.size,180));
     REQUIRE(near(extra.second.middle.x,r.wrist_r.x) && extra.second.middle.y<r.wrist_r.y);
+    REQUIRE(near_candidate(coords.data(),presence.data()));
+    std::fill(presence.begin(),presence.end(),-3.f);
+    REQUIRE(!near_candidate(coords.data(),presence.data()));
+    palm(0,82,10,-1);
+    REQUIRE(!near_candidate(coords.data(),presence.data()));
+    palm(0,82,27,-1);
+    REQUIRE(near_candidate(coords.data(),presence.data()));
+    r={}; extra={};
+    Square crops[2]{};
+    palms(coords.data(),presence.data(),wide,r,extra,crops,1.66f);
+    REQUIRE(!r.present); // a weak cue on its own cannot raise a hand
+    palm(0,82,27,2);
+    palms(coords.data(),presence.data(),wide,r,extra,crops,1.66f);
+    REQUIRE(r.present && near(r.wrist_l.x,640+(83-96)*1280*1.66f/192) && near(extra.first.size,180*1.66f));
+    REQUIRE(near(crops[0].side,180*1.66f*2.6f));
+    yz_hand support{};
+    support.image[0]={r.wrist_l.x,r.wrist_l.y,0};
+    support.image[9]={extra.first.middle.x,extra.first.middle.y,0};
+    REQUIRE(!corroborate(r.wrist_l,extra.first,support,1280));
+    support.score=.96f;
+    REQUIRE(corroborate(r.wrist_l,extra.first,support,1280));
+    support.image[9].x+=extra.first.size;
+    REQUIRE(!corroborate(r.wrist_l,extra.first,support,1280));
     REQUIRE(unit(std::numeric_limits<float>::quiet_NaN())==0);
 }
 int main(int argc,char** argv) {

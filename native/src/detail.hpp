@@ -173,4 +173,14 @@ inline yz_hand hand_prediction(const float* im,const float* world,float score,fl
     }
     return h;
 }
+
+inline bool corroborate(const yz_point& wrist,const yz_palm_shape& shape,const yz_hand& hand,float side) {
+    if(!(hand.score>=.86f && wrist.score>=.67f && shape.middle.score>0 &&
+         shape.size>=side*.105f && shape.size<=side*.62f)) return false;
+    // Independent keypoints must agree in the original, unpadded coordinates.
+    auto close=[&](yz_point p,yz_xyz q) {
+        return std::hypot(p.x-q.x,p.y-q.y)<=.44f*shape.size;
+    };
+    return close(wrist,hand.image[0]) && close(shape.middle,hand.image[9]);
+}
 } // namespace yz

@@ -184,7 +184,36 @@ struct yz_engine {
             primary.infer();
             Square rois[2]{};
             palms(primary.output(0),primary.output(1),f,o,extra,rois);
-            if(detail) {
+            if(!o.present && detail && near_candidate(primary.output(),primary.output(1))) {
+                // Very close hands can exceed the detector's comfortable
+                // scale. Retry once on the same exposure with more context.
+                constexpr float context=1.66f;
+                Square wide=image;
+                wide.side*=context;
+                sample<192,false>(f,wide,primary.input(),120,1.f/255,0);
+                primary.infer();
+                yz_result retry{};
+                yz_features shape{};
+                palms(primary.output(),primary.output(1),f,retry,shape,rois,context);
+                for(int i=0;i<2;i++) {
+                    const auto& wrist=i?retry.wrist_r:retry.wrist_l;
+                    const auto& candidate=i?shape.second:shape.first;
+                    if(!wrist.score || !rois[i].side) continue;
+                    auto hand=detail->hand(f,rois[i],diag);
+                    if(!corroborate(wrist,candidate,hand,image.side)) continue;
+                    if(!o.present) {
+                        o.present=1;
+                        o.confidence=wrist.score;
+                        o.wrist_l=wrist;
+                        extra.first=candidate;
+                        live.first=hand;
+                    } else {
+                        o.wrist_r=wrist;
+                        extra.second=candidate;
+                        live.second=hand;
+                    }
+                }
+            } else if(detail) {
                 live.first=detail->hand(f,rois[0],diag);
                 live.second=detail->hand(f,rois[1],diag);
             }

@@ -163,8 +163,21 @@ inline void pose(const float* out,const Frame& frame,yz_result& o) {
 // MediaPipe Palm Detection Lite, 192 px square, 2 x 24^2 + 6 x 12^2
 // fixed anchors. Pick two separated detections. No hand identity is inferred
 // here. The motion extension also reports landmark 2 and pixel scale.
-inline void palms(const float* boxes,const float* logits,const Frame& frame,yz_result& o,yz_features& extra,Square* rois=nullptr) {
-    const auto image=Square::fit(frame);
+inline bool near_candidate(const float* boxes,const float* logits) {
+    // A large, ambiguous anchor is a reason to re-detect, not an observation.
+    // Do not double the cost for empty images or tiny, distant hands.
+    for(int i=0;i<2016;i++) {
+        if(!std::isfinite(logits[i]) || logits[i]<-1.55f) continue;
+        auto b=boxes+18*i;
+        float ratio=std::max(b[2],b[3])/192;
+        if(ratio>=.12f && ratio<=.88f) return true;
+    }
+    return false;
+}
+inline void palms(const float* boxes,const float* logits,const Frame& frame,yz_result& o,yz_features& extra,
+                  Square* rois=nullptr,float context=1) {
+    auto image=Square::fit(frame);
+    image.side*=context;
     V3 prior{};
     float priorSize=0;
     for(int slot=0;slot<2;slot++) {
