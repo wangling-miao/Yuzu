@@ -26,9 +26,9 @@ Yuzu 通过 tools/amd_models.py 将上述五个 Apache 2.0 模型另行转换为
 
 ## 上半身模型
 
-采用 [Ultralytics 官方 v8.4.0](https://github.com/ultralytics/assets/releases/tag/v8.4.0) 的 [YOLO11n-Pose ONNX](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11n-pose.onnx)。[许可说明](https://www.ultralytics.com/license)与 [AGPL-3.0 文本](https://www.gnu.org/licenses/agpl-3.0.html)适用。仓库和程序压缩包不包含此权重，也未复制 Ultralytics 的推理实现。使用手臂功能时先在向导中阅读并确认许可，由程序直接向官方源获取模型，或导入同一份官方文件。测试只在临时目录使用官方权重。
+用户可以从 [Ultralytics 官方 v8.4.0](https://github.com/ultralytics/assets/releases/tag/v8.4.0) 选择未改动的 [YOLO11n](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11n-pose.onnx)、[YOLO11s](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11s-pose.onnx) 或 [YOLO11m](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11m-pose.onnx) 姿态 ONNX。[许可说明](https://www.ultralytics.com/license)与 [AGPL-3.0 文本](https://www.gnu.org/licenses/agpl-3.0.html)适用。仓库和程序压缩包不包含这些姿态权重，也未复制 Ultralytics 的推理实现。使用手臂功能时先在向导中阅读并确认许可，由程序直接向官方源获取模型，或导入同一份官方文件。测试只在临时目录使用官方权重。
 
-使用官方原始推理权重，不训练或微调模型，项目没有自管的训练数据。上游的[源码和训练工具](https://github.com/ultralytics/ultralytics)、[YOLO11n 姿态模型说明](https://docs.ultralytics.com/tasks/pose/)及[上游授权](https://www.ultralytics.com/license)可供核对。向导按固定地址与 SHA-256 取回权重。训练用的第三方数据集及原始标注不随应用提供。
+这三种姿态权重均未重新训练或微调。上游的[源码和训练工具](https://github.com/ultralytics/ultralytics)、[YOLO11 姿态模型说明](https://docs.ultralytics.com/tasks/pose/)及[上游授权](https://www.ultralytics.com/license)可供核对。向导按固定地址与 SHA-256 取回权重。训练用的第三方数据集及原始标注不随应用提供。
 
 AGPL 允许商用。分发程序或修改版时请按许可保留通知并提供完整对应源码，包括构建与安装脚本。若修改版支持用户通过网络交互，请按第 13 条向这些用户提供相应源码的获取方式。计划将 Ultralytics 模型用于无法履行 AGPL 要求的闭源项目时，请事先向权利人确认企业授权。Yuzu 不购买授权，也不包含订阅。
 

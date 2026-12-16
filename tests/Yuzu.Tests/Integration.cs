@@ -15,13 +15,13 @@ internal static class Integration
             using var client=new HttpClient(new HttpClientHandler {UseCookies=false});
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Yuzu-Desktop/0.1");
             var store=new ModelStore(Path.Combine(temp,"missing"),temp,client);
-            foreach (var package in new[]{ModelStore.Face,ModelStore.Palm,ModelStore.Pose})
+            foreach (var package in new[]{ModelStore.Face,ModelStore.Palm,ModelStore.Hand,ModelStore.Pose})
             {
                 await store.DownloadAsync(package,null,default);
                 Console.WriteLine($"PASS HTTPS import {package.Url.Host} {package.Sha256}");
             }
-            if(!store.Inspect().Ready) throw new InvalidOperationException("model verification failed");
-            Console.WriteLine("PASS installed all five models from their original HTTPS sources");
+            if(!store.Inspect().Ready || store.Inspect().HandFile==null) throw new InvalidOperationException("model verification failed");
+            Console.WriteLine("PASS installed the six upstream models from their original HTTPS sources");
         }
         finally { Directory.Delete(temp,true); }
     }

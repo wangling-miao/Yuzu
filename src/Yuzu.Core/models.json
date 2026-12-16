@@ -32,5 +32,21 @@
     "files": {
       "yolo11n-pose.onnx": "93e2866b0ce678f99b4dd88af0c12e9ea2edf079a361dc2ecbc6226b77ff6408"
     }
+  },
+  "poseSmall": {
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11s-pose.onnx",
+    "sha256": "4b3abb8c4057465a3e2b9b4651de4018f16d642c9c4981cd7a54edf922c06f79",
+    "maxBytes": 39999691,
+    "files": {
+      "yolo11s-pose.onnx": "4b3abb8c4057465a3e2b9b4651de4018f16d642c9c4981cd7a54edf922c06f79"
+    }
+  },
+  "poseMedium": {
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11m-pose.onnx",
+    "sha256": "83bbd232abd824b52afa3747629605e88afb080c25641c6d03e7c736210c44dc",
+    "maxBytes": 83974039,
+    "files": {
+      "yolo11m-pose.onnx": "83bbd232abd824b52afa3747629605e88afb080c25641c6d03e7c736210c44dc"
+    }
   }
 }

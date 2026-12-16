@@ -413,6 +413,16 @@ if (args is ["--blender",var glb])
     Integration.Blender(glb);
     return;
 }
+if(args is ["--model-cache",var nanoDir,var largeDir,var handTask])
+{
+    await PoseAssay.Cache(nanoDir,largeDir,handTask);
+    return;
+}
+if(args is ["--pose-assay",var poseDirectory,var variant,var poseDevice])
+{
+    PoseAssay.Run(poseDirectory,variant,poseDevice);
+    return;
+}
 if(args is ["--updates"])
 {
     await ReleaseTests.Run();

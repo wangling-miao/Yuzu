@@ -20,6 +20,7 @@ public sealed record Preferences
     public bool PreviewMirror { get; init; } = true;
     public Backend Face { get; init; } = Backend.CPU;
     public Backend Pose { get; init; } = Backend.CPU;
+    public PoseVariant PoseModel { get; init; } = PoseVariant.Nano;
     public int FaceRate { get; init; } = 30;
     public int PoseRate { get; init; } = 15;
     public MouthSensitivity Sensitivity { get; init; }
@@ -31,7 +32,7 @@ public sealed record Preferences
     public double? Left { get; init; }
     public double? Top { get; init; }
     public bool Usable => Complete && Version == 1 && !string.IsNullOrWhiteSpace(CameraId) &&
-        Enum.IsDefined(Sensitivity) && Enum.IsDefined(Mode) && Enum.IsDefined(Face) && Enum.IsDefined(Pose) && FaceRate is >= 5 and <= 60 && PoseRate is >= 5 and <= 60 &&
+        Enum.IsDefined(PoseModel) && Enum.IsDefined(Sensitivity) && Enum.IsDefined(Mode) && Enum.IsDefined(Face) && Enum.IsDefined(Pose) && FaceRate is >= 5 and <= 60 && PoseRate is >= 5 and <= 60 &&
         Zero is { Valid: true } && Size is >= .55 and <= 2.5;
 
     public static Preferences Load(string path)

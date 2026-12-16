@@ -133,7 +133,7 @@ inline yz_lips lip_signals(const float* b,const std::array<V3,478>& mesh) {
     return out;
 }
 
-// YOLO11n-Pose [1,56,8400]. Decoded coordinates, no embedded NMS.
+// YOLO11n/s/m-Pose [1,56,8400]. Decoded coordinates, no embedded NMS.
 // One subject only. Prefer high confidence shoulders close to the centre.
 inline void pose(const float* out,const Frame& frame,yz_result& o) {
     auto value=[out](int i,int k){return out[k*yolo_count+i];};
