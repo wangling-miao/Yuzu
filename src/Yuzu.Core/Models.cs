@@ -5,10 +5,12 @@ using System.Text.Json;
 namespace Yuzu.Core;
 
 public sealed record Package(Uri Url, string Sha256, int MaxBytes, Dictionary<string,string> Files);
-public sealed record Installed(string? FaceDirectory, string? PoseFile)
+public sealed record Installed(string? FaceDirectory, string? PoseFile, string? PalmFile=null)
 {
-    public bool Ready => FaceDirectory != null && PoseFile != null;
-    public string PathFor(Pipeline pipe) => (pipe == Pipeline.Face ? FaceDirectory : PoseFile)
+    public bool Ready => FaceDirectory != null && PoseFile != null && PalmFile != null;
+    public bool ReadyFor(TrackingMode mode) => FaceDirectory!=null && (mode==TrackingMode.Face ||
+        PoseFile!=null && (mode!=TrackingMode.Raise || PalmFile!=null));
+    public string PathFor(Pipeline pipe) => (pipe switch { Pipeline.Face=>FaceDirectory, Pipeline.Pose=>PoseFile, Pipeline.Palm=>PalmFile, _=>null })
         ?? throw new FileNotFoundException("模型缺失或 SHA-256 不匹配，请在设置向导中修复。");
 }
 
@@ -22,6 +24,7 @@ public sealed class ModelStore(string bundle, string cache, HttpClient http)
     }
     public static Package Face => manifest["face"];
     public static Package Pose => manifest["pose"];
+    public static Package Palm => manifest["palm"];
     public static string PoseName => Pose.Files.Keys.Single();
 
     static bool Valid(string dir, Package package)
@@ -43,7 +46,9 @@ public sealed class ModelStore(string bundle, string cache, HttpClient http)
     {
         string? face = Valid(bundle, Face) ? bundle : Valid(cache, Face) ? cache : null;
         string? pose = Valid(cache, Pose) ? Path.Combine(cache, PoseName) : null;
-        return new(face, pose);
+        string? palm = Valid(bundle,Palm) ? Path.Combine(bundle,Palm.Files.Keys.Single()) :
+            Valid(cache,Palm) ? Path.Combine(cache,Palm.Files.Keys.Single()) : null;
+        return new(face,pose,palm);
     }
 
     public async Task DownloadAsync(Package package, IProgress<double>? progress, CancellationToken token)
@@ -63,7 +68,7 @@ public sealed class ModelStore(string bundle, string cache, HttpClient http)
 
     public async Task ImportAsync(Package package, Stream data, IProgress<double>? progress, CancellationToken token)
     {
-        if (package != Pose && package != Face) throw new ArgumentException("未知模型。");
+        if (package != Pose && package != Face && package != Palm) throw new ArgumentException("未知模型。");
         using var source = new MemoryStream(package.MaxBytes);
         byte[] chunk = new byte[65536];
         int n;
@@ -95,7 +100,7 @@ public sealed class ModelStore(string bundle, string cache, HttpClient http)
             }
             else
             {
-                await using var output = File.Create(Path.Combine(stage,PoseName));
+                await using var output = File.Create(Path.Combine(stage,package.Files.Keys.Single()));
                 await source.CopyToAsync(output,token).ConfigureAwait(false);
             }
             token.ThrowIfCancellationRequested();

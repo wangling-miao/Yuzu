@@ -1,5 +1,5 @@
 # Run from PowerShell 7 on Windows x64 with VS 2022 or 2026 C++ tools.
-# Only public dependencies are fetched. No installation or elevation.
+# Public dependencies stay in the build directory. Only the temporary GitHub-hosted job tests actual installation.
 #Requires -Version 7.2
 [CmdletBinding()]
 param([switch]$SkipUiTests)
@@ -9,6 +9,9 @@ Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 $oldPath = $env:Path
+$version = ([xml](Get-Content 'Directory.Build.props' -Raw)).Project.PropertyGroup.Version
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Unexpected installer version' }
+$hosted = $env:GITHUB_ACTIONS -eq 'true' -and $env:YUZU_LAUNCH_TEST -eq 'github-hosted'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 $build = Join-Path $root ('build/windows-' + [guid]::NewGuid().ToString('N').Substring(0,8))
@@ -30,6 +33,8 @@ if ((Get-FileHash $wheel -Algorithm SHA256).Hash -ne '4820625a8b4e1070738ada559b
 [IO.Compression.ZipFile]::ExtractToDirectory($wheel,"$build/sdk")
 $ov = Join-Path $build 'sdk/openvino'
 python tools/fetch_models.py "$test" --test-pose
+Assert-ExitCode
+python tools/atlas_fixture.py "$test/atlas.glb"
 Assert-ExitCode
 python tools/make_icon.py build/yuzu.ico
 Assert-ExitCode
@@ -79,6 +84,8 @@ New-Item -Type Directory -Force -Path "$stage/models","$stage/docs" | Out-Null
 Copy-Item "$test/*.tflite" "$stage/models"
 Copy-Item README.md,THIRD_PARTY.md $stage
 Copy-Item 'docs/*.md','docs/*.txt' "$stage/docs"
+python tools/installer.py prepare "$build" "$stage"
+Assert-ExitCode
 $notice = (Get-Item "$build/sdk/openvino-*.dist-info/licenses" | Select-Object -First 1).FullName
 Copy-Item $notice "$stage/docs/OpenVINO" -Recurse
 $nuget = (dotnet nuget locals global-packages --list) -replace '^.*?:\s+', ''
@@ -121,7 +128,7 @@ if (!$SkipUiTests) {
     $info.UseShellExecute = $false
     # Launch exactly as a user would, on an isolated GitHub-hosted machine
     # only. Never reuse a developer profile or click the camera consent button.
-    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:YUZU_LAUNCH_TEST -eq 'github-hosted') {
+    if ($hosted) {
         $settings = Join-Path $env:LOCALAPPDATA 'YuzuDesktopPet/settings.json'
         if (Test-Path $settings) { throw 'The test runner already has a user profile' }
         $plain = [Diagnostics.Process]::Start($info)
@@ -147,7 +154,7 @@ if (!$SkipUiTests) {
     }
     foreach ($argument in @('--self-test',$report,$test)) { $info.ArgumentList.Add($argument) }
     $process = [Diagnostics.Process]::Start($info)
-    if (!$process.WaitForExit(120000)) { $process.Kill($true); throw 'Yuzu UI self-test timed out' }
+    if (!$process.WaitForExit(180000)) { $process.Kill($true); throw 'Yuzu UI self-test timed out' }
     foreach ($log in 'smoke.txt','timing.txt','failure.txt','shutdown-error.txt') {
         if (Test-Path "$report/$log") { Get-Content "$report/$log" }
     }
@@ -157,5 +164,33 @@ if (!$SkipUiTests) {
     }
     Write-Host '::endgroup::'
 }
-Copy-Item $archive "$root/artifacts/Yuzu-win-x64.zip" -Force
-Get-FileHash $archive -Algorithm SHA256 | Format-List
+
+Write-Host '::group::Build the Chinese per-user installer from the checked portable payload'
+python tools/installer.py generate "$build" "$stage"
+Assert-ExitCode
+$compiler=Join-Path $build 'nsis-3.13/makensis.exe'
+$icon=Join-Path $root 'build/yuzu.ico'
+$setup=Join-Path $build "Yuzu-Setup-$version-win-x64.exe"
+function New-YuzuSetup([string]$file, [string]$productVersion) {
+    & $compiler /V3 /WX /INPUTCHARSET UTF8 "/DWORK=$build" "/DSTAGE=$stage" "/DICON=$icon" "/DOUTPUT=$file" "/DVERSION=$productVersion" "$root/tools/Yuzu.nsi"
+    Assert-ExitCode
+    if (!(Test-Path $file) -or (Get-Item $file).Length -lt 100MB) { throw 'Incomplete Windows setup' }
+}
+New-YuzuSetup $setup $version
+if ($hosted -and !$SkipUiTests) {
+    $older=Join-Path $build 'UpgradeFixture.exe'
+    New-YuzuSetup $older '0.2.99'
+    & "$root/tools/test-install.ps1" -Setup $setup -Older $older -Stage $stage -Report $report -Version $version
+    if (!(Select-String 'PASS installer acceptance complete' -Path "$report/installer.txt")) {
+        throw 'Installation tests incomplete'
+    }
+}
+Write-Host '::endgroup::'
+$digests = foreach ($file in $setup,$archive) {
+    Copy-Item $file "$root/artifacts/" -Force
+    (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetFileName($file)
+}
+$digests | Set-Content -Encoding utf8NoBOM "$root/artifacts/SHA256SUMS.txt"
+Copy-Item "$root/artifacts/SHA256SUMS.txt" "$report/SHA256SUMS.txt"
+Write-Host 'Unsigned binaries. Compare these SHA-256 values with the downloaded files.'
+$digests | Write-Host

@@ -1,0 +1,150 @@
+using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
+
+namespace Yuzu;
+
+// Render just the imported mesh into memory, without including the desktop
+// or camera preview. The same renderer is used by the wizard and overlay.
+internal sealed class AvatarCheck
+{
+    internal sealed record Frame(RenderTargetBitmap Bitmap,byte[] Pixels,int Solid,int White,int Colorful)
+    {
+        public string Summary=>Solid==0 ? "没有可见像素" : $"彩色 {Colorful/(double)Solid:P1}　白色 {White/(double)Solid:P1}";
+        public string Detail=>$"opaque={Solid} white={White} color={Colorful}";
+        public int Changed(Frame other)
+        {
+            int changed=0;
+            for(int i=0;i<Pixels.Length;i+=4)
+                if(Math.Abs(Pixels[i]-other.Pixels[i])+Math.Abs(Pixels[i+1]-other.Pixels[i+1])+
+                   Math.Abs(Pixels[i+2]-other.Pixels[i+2])+Math.Abs(Pixels[i+3]-other.Pixels[i+3])>36) changed++;
+            return changed;
+        }
+        public bool Quadrants(out string text)
+        {
+            int w=Bitmap.PixelWidth,h=Bitmap.PixelHeight,l=w,r=0,top=h,bottom=0;
+            for(int y=0;y<h;y++)
+            for(int x=0;x<w;x++)
+                if(Pixels[(y*w+x)*4+3]>245)
+                {
+                    l=Math.Min(l,x); r=Math.Max(r,x);
+                    top=Math.Min(top,y); bottom=Math.Max(bottom,y);
+                }
+            if(l>=r || top>=bottom) { text="empty";return false; }
+            List<string> colors=[];
+            bool correct=true;
+            for(int n=0;n<4;n++)
+            {
+                int x=l+(r-l)*(1+2*(n%2))/4,y=top+(bottom-top)*(1+2*(n/2))/4;
+                int i=4*(x+w*y);
+                int red=Pixels[i+2],green=Pixels[i+1],blue=Pixels[i];
+                colors.Add($"{red}/{green}/{blue}");
+                correct&=n switch {
+                    0=>red>155 && green<110 && blue<110,
+                    1=>green>155 && red<110 && blue<110,
+                    2=>blue>155 && green<110 && red<110,
+                    _=>red>155 && green>155 && blue<110
+                };
+            }
+            text=string.Join(" ",colors);
+            return correct;
+        }
+    }
+
+    readonly Scene scene=new();
+    const int Side=480;
+    public AvatarCheck(string path,bool legacy=false)
+    {
+        var character=new ModelView(Glb.Load(path));
+        if(legacy)
+        {
+            // Diagnostic control for the generated test card, never applied
+            // to a selected model in the app.
+            foreach(GeometryModel3D piece in character.Model.Children)
+            {
+                if(piece.Material is not EmissiveMaterial { Brush:ImageBrush source }) continue;
+                var brush=source.Clone();
+                brush.ViewportUnits=BrushMappingMode.RelativeToBoundingBox;
+                piece.Material=piece.BackMaterial=new EmissiveMaterial(brush);
+            }
+        }
+        scene.Replace(character);
+        scene.Measure(new Size(Side,Side));
+        scene.Arrange(new Rect(0,0,Side,Side));
+        scene.UpdateLayout();
+    }
+
+    public Frame Render(Rig rig)
+    {
+        scene.Set(rig,0,false);
+        var bitmap=new RenderTargetBitmap(Side,Side,96,96,PixelFormats.Pbgra32);
+        bitmap.Render(scene);
+        bitmap.Freeze();
+        byte[] data=new byte[Side*Side*4];
+        bitmap.CopyPixels(data,Side*4,0);
+        int count=0,white=0,color=0;
+        for(int i=0;i<data.Length;i+=4)
+        {
+            if(data[i+3]<245) continue;
+            count++;
+            int r=data[i+2],g=data[i+1],b=data[i];
+            int lo=Math.Min(r,Math.Min(g,b)),hi=Math.Max(r,Math.Max(g,b));
+            if(lo>=245) white++;
+            if(hi-lo>=28) color++;
+        }
+        return new(bitmap,data,count,white,color);
+    }
+
+    public static void Show(string path)
+    {
+        try
+        {
+            var mint=new AvatarCheck(Runtime.DefaultModel);
+            var selected=new AvatarCheck(path);
+            var card=new Window { Title="Yuzu · 检查角色",Width=820,Height=615,
+                MaxWidth=SystemParameters.WorkArea.Width,MaxHeight=SystemParameters.WorkArea.Height,
+                WindowStartupLocation=WindowStartupLocation.CenterScreen,FontFamily=new FontFamily("Microsoft YaHei UI"),
+                FontSize=14 };
+            var root=new StackPanel { Margin=new Thickness(22) };
+            var compare=new Grid { Height=Math.Clamp(SystemParameters.WorkArea.Height-290,200,354) };
+            compare.ColumnDefinitions.Add(new()); compare.ColumnDefinitions.Add(new());
+            var grid=new Grid();
+            grid.ColumnDefinitions.Add(new()); grid.ColumnDefinitions.Add(new());
+            var reference=mint.Render(Rig.Neutral);
+            var rest=selected.Render(Rig.Neutral);
+            var options=new ComboBox { ItemsSource=new[] {"自然睁眼","角色左眼闭合","角色右眼闭合","双眼闭合","抬起角色左手","低头并闭眼"},
+                SelectedIndex=0,Margin=new Thickness(0,12,0,5),MinWidth=195,HorizontalAlignment=HorizontalAlignment.Left };
+            var images=new[]{new Image(),new Image()};
+            var labels=new[]{new TextBlock(),new TextBlock()};
+            for(int i=0;i<2;i++)
+            {
+                Grid.SetColumn(images[i],i); Grid.SetColumn(labels[i],i);
+                compare.Children.Add(images[i]); grid.Children.Add(labels[i]);
+                labels[i].TextWrapping=TextWrapping.Wrap;
+            }
+            void Paint()
+            {
+                var rig=options.SelectedIndex switch {
+                    1=>Rig.Neutral with { RightEye=1 },
+                    2=>Rig.Neutral with { LeftEye=1 },
+                    3=>Rig.Neutral with { RightEye=1,LeftEye=1 },
+                    4=>Rig.Neutral with { Right=new(.06f,85,165,.1f) },
+                    5=>Rig.Neutral with { Pitch=17,RightEye=1,LeftEye=1 },
+                    _=>Rig.Neutral
+                };
+                var test=mint.Render(rig);
+                var sample=selected.Render(rig);
+                images[0].Source=test.Bitmap; images[1].Source=sample.Bitmap;
+                labels[0].Text=$"Mint\n{test.Summary}\n变化 {reference.Changed(test):N0} 像素";
+                labels[1].Text=$"{Path.GetFileName(path)}\n{sample.Summary}\n变化 {rest.Changed(sample):N0} 像素";
+            }
+            options.SelectionChanged+=(_,_)=>Paint();
+            root.Children.Add(new TextBlock { Text="对比角色",FontSize=23,FontWeight=FontWeights.SemiBold });
+            root.Children.Add(new TextBlock { Text="闭眼动作使用完整幅度。你可以对比颜色、眼皮和手臂的位置。",TextWrapping=TextWrapping.Wrap });
+            root.Children.Add(options); root.Children.Add(compare); root.Children.Add(grid);
+            card.Content=new ScrollViewer { Content=root,VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
+            Paint();
+            card.ShowDialog();
+        }
+        catch(Exception ex) { MessageBox.Show(Runtime.AvatarIssue(ex),"Yuzu · 检查角色"); }
+    }
+}

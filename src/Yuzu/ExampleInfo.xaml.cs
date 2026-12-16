@@ -32,6 +32,6 @@ public partial class ExampleInfo : Window
     void Source(object sender,RoutedEventArgs e)
     {
         try { Process.Start(new ProcessStartInfo(Url){UseShellExecute=true}); }
-        catch(Exception ex) { MessageBox.Show(Url+"\n"+ex.Message,"Yuzu"); }
+        catch(Exception) { MessageBox.Show("无法打开浏览器。请复制链接后访问。\n"+Url,"Yuzu"); }
     }
 }

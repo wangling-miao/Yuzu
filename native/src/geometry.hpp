@@ -156,4 +156,41 @@ inline void pose(const float* out,const Frame& frame,yz_result& o) {
     o.elbow_l=read(best,7); o.elbow_r=read(best,8);
     o.wrist_l=read(best,9); o.wrist_r=read(best,10);
 }
+
+// MediaPipe Palm Detection Lite, 192 px square, 2 x 24^2 + 6 x 12^2
+// fixed anchors. Pick two separated detections. No hand identity is inferred
+// here. Only the screen-space wrist location crosses the existing C ABI.
+inline void palms(const float* boxes,const float* logits,const Frame& frame,yz_result& o) {
+    const auto image=Square::fit(frame);
+    V3 prior{};
+    float priorSize=0;
+    for(int slot=0;slot<2;slot++) {
+        yz_point best{};
+        V3 centre{};
+        float radius=0;
+        for(int i=0;i<2016;i++) {
+            if(!std::isfinite(logits[i]) || logits[i]<.66f) continue;
+            float score=sigmoid(logits[i]);
+            if(score<=best.score) continue;
+            int grid=i<1152?24:12;
+            int cell=i<1152?i/2:(i-1152)/6;
+            float ax=(cell%grid+.5f)/grid,ay=(cell/grid+.5f)/grid;
+            const float* b=boxes+18*i;
+            auto p=image.pixel(ax+b[0]/192,ay+b[1]/192);
+            float size=std::max(b[2],b[3])*image.side/192;
+            if(!(size>image.side*.035f && size<image.side*.48f &&
+                 p.x>=0 && p.y>=0 && p.x<frame.w && p.y<frame.h)) continue;
+            if(slot && std::hypot(p.x-prior.x,p.y-prior.y)<.70f*(priorSize+size)) continue;
+            auto wrist=point(image.pixel(ax+b[4]/192,ay+b[5]/192),score,frame);
+            if(wrist.score==0 || std::hypot(wrist.x-p.x,wrist.y-p.y)>1.2f*size) continue;
+            best=wrist; centre=p; radius=size;
+        }
+        if(best.score==0) break;
+        if(!slot) {
+            o.wrist_l=best;
+            o.confidence=best.score;
+            o.present=1; prior=centre; priorSize=radius;
+        } else o.wrist_r=best;
+    }
+}
 } // namespace yz

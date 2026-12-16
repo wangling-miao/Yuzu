@@ -15,12 +15,13 @@ public static class CameraErrors
 {
     public static string Describe(Exception ex) => ex switch
     {
-        UnauthorizedAccessException => "摄像头权限被拒绝。请允许桌面应用访问摄像头。",
-        TimeoutException => "摄像头启动超时。请检查连接或驱动后重试。",
-        OperationCanceledException => "已停止打开摄像头。",
-        _ when (uint)ex.HResult is 0xC00D3704 or 0x80070020 or 0x800700AA or 0xC00D4E85 =>
-            $"摄像头可能被占用，或驱动无法启动。请关闭其他相机应用后重试。0x{ex.HResult:X8}",
-        _ => $"摄像头不可用 · {ex.Message} (0x{ex.HResult:X8})"
+        UnauthorizedAccessException => "请在摄像头权限中允许桌面应用访问摄像头。",
+        TimeoutException => "摄像头连接超时。检查连接后重试。",
+        OperationCanceledException => "已取消连接",
+        _ when (uint)ex.HResult is 0x80070020 or 0x800700AA or 0xC00D4E85 =>
+            "摄像头被占用。关闭正在使用它的应用后重试。",
+        _ when (uint)ex.HResult==0xC00D3704 => "摄像头无法启动。请关闭其他相机应用，再检查驱动。",
+        _ => "摄像头不可用。请检查连接和驱动，或换一台摄像头。"
     };
 }
 
@@ -31,20 +32,24 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
     readonly object gate = new();
     readonly CancellationTokenSource stop = new();
     readonly TaskCompletionSource first = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    InferenceLane? face, pose;
-    DeviceState faceInit = new(""), poseInit = new("");
+    InferenceLane? face, pose, palm;
+    DeviceState faceInit = new(""), poseInit = new(""), palmInit = new("");
     VideoFrame? preview;
     bool showPreview, disposed;
     string? fault;
     long lastFrame = -1;
     public Sample? Face => face?.Latest;
     public Sample? Pose => pose?.Latest;
+    public Sample? Palm => palm?.Latest;
+    public DeviceState PalmState => palm?.State ?? palmInit;
     public DeviceState FaceState => face?.State ?? faceInit;
     public DeviceState PoseState => pose?.State ?? poseInit;
     public bool BothReady => FaceState.Ready && PoseState.Ready;
+    public bool ReadyFor(TrackingMode mode) => FaceState.Ready && (mode==TrackingMode.Face ||
+        PoseState.Ready && (mode!=TrackingMode.Raise || PalmState.Ready));
     public long LastFrame => Interlocked.Read(ref lastFrame);
     public string? Problem(long now) => Volatile.Read(ref fault) ??
-        (LastFrame >= 0 && now-LastFrame > 3200 ? "摄像头超过 3 秒没有提供新画面，请检查连接。" : null);
+        (LastFrame >= 0 && now-LastFrame > 3200 ? "摄像头画面已中断。请检查连接后重试。" : null);
 
     public bool ShowPreview
     {
@@ -70,6 +75,7 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
             if (showPreview) { preview?.Dispose(); preview=frame.Retain(); }
             face?.Offer(frame);
             pose?.Offer(frame);
+            palm?.Offer(frame);
             first.TrySetResult();
         }
     }
@@ -85,7 +91,7 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
 
     public async Task OpenAsync(string id, CancellationToken cancellation=default)
     {
-        if (string.IsNullOrWhiteSpace(id)) throw new InvalidOperationException("没有选中摄像头。");
+        if (string.IsNullOrWhiteSpace(id)) throw new InvalidOperationException("请选择摄像头");
         using var linked=CancellationTokenSource.CreateLinkedTokenSource(stop.Token,cancellation);
         await camera.OpenAsync(id,Receive,Failed,linked.Token).WaitAsync(TimeSpan.FromSeconds(12),linked.Token);
         await first.Task.WaitAsync(TimeSpan.FromSeconds(6),linked.Token);
@@ -107,7 +113,8 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
                     var lane=new InferenceLane(processor,fps);
                     processor=null; // ownership transferred to worker
                     if (kind==Pipeline.Face) face=lane;
-                    else pose=lane;
+                    else if(kind==Pipeline.Pose) pose=lane;
+                    else palm=lane;
                 }
             }
             catch (Exception ex)
@@ -116,23 +123,27 @@ public sealed class CaptureSession(ICamera camera) : IAsyncDisposable
                 {
                     var state=new DeviceState("",$"{device} 启动失败 · {ex.Message}");
                     if (kind==Pipeline.Face) faceInit=state;
-                    else poseInit=state;
+                    else if(kind==Pipeline.Pose) poseInit=state;
+                    else palmInit=state;
                 }
             }
             finally { processor?.Dispose(); }
         }
-        await Task.WhenAll(Start(Pipeline.Face,prefs.Face,prefs.FaceRate),Start(Pipeline.Pose,prefs.Pose,prefs.PoseRate));
+        await Task.WhenAll(Start(Pipeline.Face,prefs.Face,prefs.FaceRate),
+            prefs.Mode!=TrackingMode.Face?Start(Pipeline.Pose,prefs.Pose,prefs.PoseRate):Task.CompletedTask,
+            prefs.Mode==TrackingMode.Raise?Start(Pipeline.Palm,Backend.CPU,Math.Min(15,prefs.PoseRate)):Task.CompletedTask);
     }
 
     public async Task DisableAsync()
     {
-        InferenceLane? a,b;
+        InferenceLane? a,b,c;
         lock (gate)
         {
-            a=face; b=pose; face=pose=null;
-            faceInit=poseInit=new("");
+            a=face; b=pose; c=palm; face=pose=palm=null;
+            faceInit=poseInit=palmInit=new("");
         }
-        await Task.WhenAll(a?.DisposeAsync().AsTask()??Task.CompletedTask,b?.DisposeAsync().AsTask()??Task.CompletedTask)
+        await Task.WhenAll(a?.DisposeAsync().AsTask()??Task.CompletedTask,b?.DisposeAsync().AsTask()??Task.CompletedTask,
+            c?.DisposeAsync().AsTask()??Task.CompletedTask)
             .ConfigureAwait(false);
     }
     public async ValueTask DisposeAsync()

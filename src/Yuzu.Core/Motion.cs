@@ -28,10 +28,13 @@ public readonly record struct Rig(float Yaw, float Pitch, float Roll, float Left
 public sealed record Neutral(
     float Yaw = 0, float Pitch = 0, float Roll = 0, float BlinkL = 0, float BlinkR = 0,
     float Jaw = 0, float Smile = 0, float ShoulderL = .66f, float ShoulderR = .66f,
-    float ArmL = 12, float ArmR = -12, bool ElbowsCalibrated = false, LipInput Lips = default)
+    float ArmL = 12, float ArmR = -12, bool ElbowsCalibrated = false, LipInput Lips = default,
+    float ClosedL = 0, float ClosedR = 0)
 {
     public bool Valid => Math.Abs(Yaw) <= 85 && Math.Abs(Pitch) <= 85 && Math.Abs(Roll) <= 85 &&
         BlinkL is >= 0 and < .6f && BlinkR is >= 0 and < .6f && Jaw is >= 0 and <= 1 &&
+        (ClosedL==0 || ClosedL>=BlinkL+.12f && ClosedL<=1) &&
+        (ClosedR==0 || ClosedR>=BlinkR+.12f && ClosedR<=1) &&
         Smile is >= 0 and <= 1 && ShoulderL is > 0 and < 2 && ShoulderR is > 0 and < 2 &&
         Math.Abs(ArmL) <= 60 && Math.Abs(ArmR) <= 60 &&
         Lips.Funnel is >=0 and <=1 && Lips.Pucker is >=0 and <=1 &&
@@ -59,6 +62,14 @@ public static class Motion
     static float Signal(float value, float rest, float margin, float scale) =>
         Math.Clamp((value-rest-margin)/Math.Max(.13f,scale-rest*.5f),0,1);
 
+    static float Blink(float score,float rest,float closed)
+    {
+        float range=closed>rest+.12f ? Math.Clamp((closed-rest)*.80f,.13f,.265f) : .25f;
+        float margin=Math.Min(.055f,range*.25f);
+        float x=Math.Clamp((score-rest-margin)/(range-margin),0,1);
+        return x*x*(3-2*x);
+    }
+
     // Continuous visual articulation, not an audio phoneme classifier. Center
     // every independent input on the user's neutral pose. A jaw-open score on
     // its own cannot distinguish a narrow O from an open A or a closed pout.
@@ -75,7 +86,13 @@ public static class Motion
         float frontal=U(1-(Math.Abs(face.Yaw-zero.Yaw)-17)/25);
         float narrow=U((.92f-width)/.29f)*frontal;
         float wide=U((width-1.055f)/.30f)*frontal;
-        float round=Math.Max(Signal(m.Pucker,n.Pucker,.06f,.79f),.82f*narrow);
+        // At a steep head angle a projected mouth width is ambiguous.
+        // When the lip corners have not actually moved inwards, attenuate
+        // isolated pucker scores as the angle increases.
+        float oblique=U((Math.Max(Math.Abs(face.Pitch-zero.Pitch),Math.Abs(face.Yaw-zero.Yaw))-12)/15);
+        float support=measured?U((.98f-width)/.13f):1;
+        float round=Math.Max(Signal(m.Pucker,n.Pucker,.06f,.79f)*(1-oblique*(1-support)*.90f),
+            .82f*narrow*(1-.65f*oblique));
         float funnel=Math.Max(Signal(m.Funnel,n.Funnel,.04f,.53f),round*U(1.64f*opening));
         float pucker=round*(1-funnel);
         float stretch(float x,float rest) => Math.Max(Signal(x,rest,.03f,.57f),wide*.72f)*
@@ -136,8 +153,8 @@ public static class Motion
                 Yaw=Clamp(face.Yaw-zero.Yaw,46),
                 Pitch=Clamp(face.Pitch-zero.Pitch,30),
                 Roll=Clamp(face.Roll-zero.Roll,40),
-                LeftEye=Signal(face.BlinkRight,zero.BlinkR,.055f,.54f),
-                RightEye=Signal(face.BlinkLeft,zero.BlinkL,.055f,.54f),
+                LeftEye=Blink(face.BlinkRight,zero.BlinkR,zero.ClosedR),
+                RightEye=Blink(face.BlinkLeft,zero.BlinkL,zero.ClosedL),
                 Jaw=mouth.jaw, Smile=mouth.smile, Lips=mouth.lips
             };
         }
@@ -161,38 +178,86 @@ public static class Motion
 public sealed class Smoother
 {
     Rig current=Rig.Neutral;
-    long last=-1;
-    public Rig At(long now, Sample? face, Sample? body, Neutral zero, bool mirror)
+    RaiseTracker raises=new();
+    ArmHistory left=new(),right=new();
+    long last=-1,closeL=-1,closeR=-1;
+    TrackingMode? prior;
+    public bool LeftRaised=>raises.LeftRaised;
+    public bool RightRaised=>raises.RightRaised;
+
+    public Rig At(long now, Sample? face, Sample? body, Neutral zero, bool mirror,
+                  TrackingMode mode=TrackingMode.Full, Sample? palms=null)
     {
+        if(prior!=mode)
+        {
+            raises=new();
+            left=new(); right=new();
+            prior=mode;
+        }
         float dt=last < 0 ? 16 : Math.Clamp(now-last,0,120);
         last=now;
-        var f=face != null && face.Current(now,240) ? face.Data : default;
-        var p=body != null && body.Current(now,360) ? body.Data : default;
-        var goal=Motion.Map(f,p,zero,mirror);
+        if(face!=null && !face.Current(now,240)) face=null;
+        if(body!=null && !body.Current(now,360)) body=null;
+        if(palms!=null && !palms.Current(now,260)) palms=null;
+        var f=face?.Data??default;
+        var p=body?.Data??default;
+        if(mode==TrackingMode.Full)
+        {
+            Joint Guard(Joint x)=>x.Score>=.55f?x:default;
+            p.ElbowL=Guard(p.ElbowL); p.ElbowR=Guard(p.ElbowR);
+            p.WristL=Guard(p.WristL); p.WristR=Guard(p.WristR);
+        }
+        // A delayed result must not attach to a different person. Allow
+        // per-lane inference time, but bound the exposure skew.
+        if(f.Seen && body!=null && Math.Abs(face!.Time-body.Time)>Math.Min(650,180+body.Milliseconds+face.Milliseconds))
+            p=default;
+        var goal=Motion.Map(f,mode==TrackingMode.Full?p:default,zero,false);
+        if(mode==TrackingMode.Raise) goal=raises.Update(goal,now,face,body,palms);
+        if(mode==TrackingMode.Full && body!=null && p.Seen && (!f.Seen || Motion.Paired(f,p)))
+        {
+            var span=Math.Max(1,p.ShoulderL.Distance(p.ShoulderR));
+            goal=goal with {
+                Right=left.Stabilize(goal.Right,p.ShoulderL,p.ElbowL,p.WristL,span,body.Time,now),
+                Left=right.Stabilize(goal.Left,p.ShoulderR,p.ElbowR,p.WristR,span,body.Time,now)
+            };
+        }
         float F(float a,float b,float tau) => a+(b-a)*(1-MathF.Exp(-dt/tau));
-        float eye(float a,float b) => F(a,b,b>a ? 18 : 46);
-        float angle(float a,float b)
+        float Eye(float a,float b,ref long hold)
+        {
+            if(b>=.88f && face!=null) hold=Math.Max(hold,face.Time+(long)Math.Min(400,face.Milliseconds)+62);
+            if(b>=.88f || (f.Seen && now<hold)) return 1;
+            return F(a,b,b>a?17:43);
+        }
+        bool moving=mode==TrackingMode.Full?p.Seen:LeftRaised||RightRaised;
+        float Angle(float a,float b)
         {
             float delta=MathF.IEEERemainder(b-a,360);
-            return MathF.IEEERemainder(F(a,a+delta,p.Seen?78:150),360);
+            if(moving && Math.Abs(delta)<1.3f && Math.Abs(b)>12) return a;
+            float speed=moving?Math.Clamp(127-Math.Abs(delta)*1.5f,68,124):145;
+            return MathF.IEEERemainder(F(a,a+delta,speed),360);
         }
-        Arm A(Arm a,Arm b) => new(F(a.Lift,b.Lift,110),angle(a.Upper,b.Upper),
-                                   angle(a.Lower,b.Lower),F(a.Reach,b.Reach,110));
-        float head=f.Seen?62:145;
+        Arm A(Arm a,Arm b) => new(F(a.Lift,b.Lift,110),Angle(a.Upper,b.Upper),
+                                   Angle(a.Lower,b.Lower),F(a.Reach,b.Reach,110));
+        float Head(float a,float b)
+        {
+            if(f.Seen && Math.Abs(a-b)<.45f && Math.Abs(b)>.45f) return a;
+            return F(a,b,f.Seen?Math.Clamp(107-Math.Abs(a-b)*6,48,105):145);
+        }
         float tau=f.Seen?44:86;
         var p0=current.Lips; var p1=goal.Lips;
         var lips=new LipPose(F(p0.Funnel,p1.Funnel,tau),F(p0.Pucker,p1.Pucker,tau),
             F(p0.StretchLeft,p1.StretchLeft,tau),F(p0.StretchRight,p1.StretchRight,tau),
             F(p0.Close,p1.Close,tau));
-        return current=new(F(current.Yaw,goal.Yaw,head), F(current.Pitch,goal.Pitch,head),
-            F(current.Roll,goal.Roll,head),eye(current.LeftEye,goal.LeftEye),eye(current.RightEye,goal.RightEye),
+        current=new(Head(current.Yaw,goal.Yaw),Head(current.Pitch,goal.Pitch),Head(current.Roll,goal.Roll),
+            Eye(current.LeftEye,goal.LeftEye,ref closeL),Eye(current.RightEye,goal.RightEye,ref closeR),
             F(current.Jaw,goal.Jaw,tau),F(current.Smile,goal.Smile,82),A(current.Left,goal.Left),A(current.Right,goal.Right),lips);
+        return mirror?current.Reflect():current;
     }
 }
 
 // Capture distinct, simultaneous observations. A timer checking the same last
 // frame repeatedly cannot complete calibration. No raw positions are persisted.
-public sealed class Calibration
+public sealed class Calibration(TrackingMode mode=TrackingMode.Full)
 {
     public const int Needed=10;
     readonly List<Neutral> samples=[];
@@ -208,16 +273,27 @@ public sealed class Calibration
         if(history.Count>64) history.RemoveAt(0);
     }
     public int Count => samples.Count;
-    public string Hint { get; private set; }="正视镜头，睁眼闭嘴，双肩放松，手肘自然下垂。";
+    public string Hint { get; private set; }="请保持放松，目视镜头";
     public Neutral? Add(Sample? face, Sample? pose, long now)
     {
+        if(mode!=TrackingMode.Full)
+        {
+            if(face==null || !face.Current(now,250) || !face.Data.Seen)
+            {
+                Hint="请面向镜头";
+                return null;
+            }
+            if(face.Time<=lastFace || !Relaxed(face.Data)) return null;
+            var x=face.Data;
+            return AddEntry(new(x.Yaw,x.Pitch,x.Roll,x.BlinkLeft,x.BlinkRight,x.Jaw,x.Smile,Lips:x.Lips),face.Time,face.Time);
+        }
         // A slow lane may briefly expire just before its next result. Keep
         // collecting the other lane so that we can match by exposure time.
         // An explicit observation of an empty scene breaks the history.
         if (face is { Data.Seen:false } || pose is { Data.Seen:false })
         {
             faces.Clear(); poses.Clear();
-            Hint="请让脸和双肩同时出现在画面里。";
+            Hint="请让脸和双肩入镜";
             return null;
         }
         bool faceFresh=face!=null && face.Current(now,250);
@@ -226,7 +302,7 @@ public sealed class Calibration
         if (poseFresh) Collect(poses,pose!,now);
         if (face==null || pose==null || !faceFresh || !poseFresh)
         {
-            Hint="正在等待两路新的识别结果，请保持放松。";
+            Hint="正在识别，请保持放松";
             return null;
         }
         if (face.Time<=lastFace || pose.Time<=lastPose) return null;
@@ -242,25 +318,45 @@ public sealed class Calibration
         }
         if (Math.Abs(face.Time-pose.Time)>180 || !Motion.Paired(face.Data,pose.Data))
         {
-            Hint="请让脸和双肩同时出现在画面里，等待两路结果同步。";
+            Hint="请面向镜头，保持双肩入镜";
             return null;
         }
         var f=face.Data; var p=pose.Data;
-        if (Math.Abs(f.Yaw)>28 || Math.Abs(f.Roll)>22 || Math.Abs(f.Pitch)>28 ||
-            Math.Max(f.BlinkLeft,f.BlinkRight)>.42f || f.Jaw>.34f)
-        {
-            Hint="请正视镜头，睁眼并轻轻闭嘴。";
-            return null;
-        }
+        if(!Relaxed(f)) return null;
         var nose=p.Nose.Visible ? p.Nose : f.Nose;
         float span=Motion.LiftReference(p);
         var al=Motion.Angle(p.ShoulderL,p.ElbowL); var ar=Motion.Angle(p.ShoulderR,p.ElbowR);
-        bool elbows=p.ElbowL.Visible && p.ElbowR.Visible && Math.Abs(al)<60 && Math.Abs(ar)<60;
+        bool Ready(Joint point)=>point.Visible && point.Score>=.55f &&
+            (pose.Width==0 || point.X>=0 && point.X<pose.Width && point.Y>=0 && point.Y<pose.Height);
+        if(!Ready(p.ElbowL) || !Ready(p.ElbowR) || !Ready(p.WristL) || !Ready(p.WristR))
+        {
+            Hint="让双肘和手腕入镜，或切换到举手模式";
+            return null;
+        }
+        if(Math.Abs(al)>55 || Math.Abs(ar)>55)
+        {
+            Hint="请放松双肩，双手自然垂放";
+            return null;
+        }
         var entry=new Neutral(f.Yaw,f.Pitch,f.Roll,f.BlinkLeft,f.BlinkRight,f.Jaw,f.Smile,
-            (p.ShoulderL.Y-nose.Y)/span,(p.ShoulderR.Y-nose.Y)/span,elbows?al:12,elbows?ar:-12,elbows,f.Lips);
-        if (!entry.Valid) { Hint="请稍微后退，让肩膀和脸清晰可见。"; return null; }
-        if (lastPose>=0 && pose.Time-lastPose>1000) samples.Clear();
-        lastFace=face.Time; lastPose=pose.Time;
+            (p.ShoulderL.Y-nose.Y)/span,(p.ShoulderR.Y-nose.Y)/span,al,ar,true,f.Lips);
+        return AddEntry(entry,face.Time,pose.Time);
+    }
+    bool Relaxed(Observation f)
+    {
+        if (Math.Abs(f.Yaw)>28 || Math.Abs(f.Roll)>22 || Math.Abs(f.Pitch)>28 ||
+            Math.Max(f.BlinkLeft,f.BlinkRight)>.42f || f.Jaw>.34f)
+        {
+            Hint="请正视镜头，睁眼并轻轻闭嘴";
+            return false;
+        }
+        return true;
+    }
+    Neutral? AddEntry(Neutral entry,long faceTime,long poseTime)
+    {
+        if (!entry.Valid) { Hint="请稍微后退，让脸和双肩入镜"; return null; }
+        if (lastPose>=0 && poseTime-lastPose>1000) samples.Clear();
+        lastFace=faceTime; lastPose=poseTime;
         samples.Add(entry);
         Hint=$"请保持放松  {Count} / {Needed}";
         if (Count<Needed) return null;

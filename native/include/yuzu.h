@@ -15,11 +15,13 @@ extern "C" {
 #endif
 
 #define YUZU_ABI 1u
-enum { YUZU_FACE = 1, YUZU_POSE = 2 };
+enum { YUZU_FACE = 1, YUZU_POSE = 2, YUZU_PALM = 3 };
 typedef struct yz_engine yz_engine;
 
 // Positions in original, unmirrored image pixels. Right = +X, down = +Y.
-// Left/right name the subject's anatomical side. Scores range from 0 to 1.
+// Pose and face name the subject's anatomical side. Scores range from 0 to 1.
+// YUZU_PALM only: wrist_l / wrist_r are up to two unordered candidates
+// (descending score; no handedness label), other joint fields are zero.
 typedef struct yz_point { float x, y, score; } yz_point;
 typedef struct yz_result {
     uint32_t present;
@@ -39,7 +41,7 @@ typedef struct yz_sample { yz_result tracking; yz_lips lips; } yz_sample;
 // Status = 0 for success (including absence); nonzero for error. All text UTF-8.
 // The caller owns all buffers. A handle is single-threaded, including destruction.
 // face path is a directory containing the 3 models; pose path is one ONNX file.
-// Only the exact strings CPU and NPU are accepted. No implicit fallback.
+// Palm accepts a single pinned TFLite. Only CPU or NPU, no fallback.
 YUZU_API uint32_t yz_abi(void);
 YUZU_API int yz_probe(char* message, uint32_t capacity);
 YUZU_API int yz_create(uint32_t abi, int kind, const char* device, const char* path,

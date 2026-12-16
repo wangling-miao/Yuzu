@@ -8,7 +8,7 @@ static class Synthetic
 {
     public static VideoFrame Draw(float lift=0, float shut=0, float jaw=0, float roll=0, float? leftBlink=null, float? rightBlink=null,
                                   float mouthWidth=1, float compression=0,float smile=0, int height=480,
-                                  float rightLift=0,float shrug=0)
+                                  float rightLift=0,float shrug=0,int nearHands=0,int palmOffset=164,int wristY=170,float nod=0)
     {
         var f=new VideoFrame(640,height,Environment.TickCount64);
         var pixels=f.Bytes;
@@ -58,13 +58,34 @@ static class Synthetic
             if(t>.5)
                 for(int i=-2;i<=2;i++) Spot(wx+i*9,wy-40+Math.Abs(i)*5,6,25,0xe6a582,i*.09,.4);
         }
+        // A closer framing: both elbows are below the bottom edge. Only
+        // forearms and palms enter from below, independently of the sleeves.
+        for(int side=-1;side<=1;side+=2)
+        {
+            if((nearHands & (side==1?1:2))==0) continue;
+            int x=320+side*palmOffset,y=wristY;
+            Segment(320+side*145,410,x,y+30,32,0x285d86);
+            Segment(x+side*2,y+51,x,y,22,0xc78765);
+            Spot(x,y-23,31,41,0xeda67d,0,.4);
+            Spot(x-side*15,y-24,13,28,0xf2b28c,side*.36,.26,.3);
+            Segment(x-side*19,y-21,x-side*48,y-55,10,0xe8a17d);
+            for(int i=0;i<4;i++)
+            {
+                double start=x+side*(i*14-22),end=x+side*(i*24-33);
+                double tip=y-new double[]{99,108,102,85}[i];
+                Segment(start,y-43,end,tip,8.4,0xf1ad88);
+                Spot(end,tip+1,7.2,8.3,0xf4b48d,0,.28);
+                Spot(start,y-47,8,11,0xefae8a,0,.26);
+            }
+        }
         Spot(320,263,55,45,0x184055);
         Spot(320,230,41,68,0xba7959,0,.6);
         Spot(320,136,86,107,0x342422,0,.7);
         void Face(double x,double y,double rx,double ry,int color,double angle=0,double shade=0,double feather=.06)
         {
-            Spot(320+x*Math.Cos(roll)-y*Math.Sin(roll),146+x*Math.Sin(roll)+y*Math.Cos(roll),
-                rx,ry,color,angle+roll,shade,feather);
+            double projected=y*Math.Cos(nod)+Math.Sin(nod)*Math.Sqrt(Math.Max(0,1-y*y/10000-x*x/5500))*66;
+            Spot(320+x*Math.Cos(roll)-projected*Math.Sin(roll),146+x*Math.Sin(roll)+projected*Math.Cos(roll),
+                rx,ry*Math.Cos(nod),color,angle+roll,shade,feather);
         }
         for(int s=-1;s<=1;s+=2) Face(72*s,8,11,22,0xd18e70,s*.2,.4);
         Face(0,1,73,95,0xe5a881,0,.52);

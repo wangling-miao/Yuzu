@@ -50,7 +50,7 @@
 
 ### 颜色约定和回退
 
-支持 COLOR_0 的 VEC3 与 VEC4，包括归一化整数。按 glTF 在**线性空间**逐通道计算 baseColorFactor × COLOR_0 × 解码后的 baseColorTexture。无纹理或无顶点色的因子视为 1。支持 KHR_materials_unlit，其他应用可以忽略该可选扩展，使用标准 PBR 基础色。支持 OPAQUE、MASK 与基础 BLEND，桌面叠加使用逐像素透明窗口。透明面交叉不保证绘制顺序。UV 建议限定在 0 到 1。
+支持 COLOR_0 的 VEC3 与 VEC4，包括归一化整数。按 glTF 在**线性空间**逐通道计算 baseColorFactor × COLOR_0 × 解码后的 baseColorTexture。无纹理或无顶点色的因子视为 1。支持 KHR_materials_unlit，其他应用可以忽略该可选扩展，使用标准 PBR 基础色。支持 OPAQUE、MASK 与基础 BLEND，桌面叠加使用逐像素透明窗口。透明面交叉不保证绘制顺序。UV0 采用 glTF 左上原点，V 向下，建议限定在 0 到 1。图集分块沿用原始 UV 坐标，纯白 baseColorFactor 不覆盖内嵌纹理。选择“检查角色…”可用 Mint 对照自然睁眼、闭眼、低头和抬手。
 
 逐顶点变色使用每三角形采样的图集近似，纹理与渐变顶点色并用时细节可能损失。稳妥的回退是将颜色乘积烘焙为一张内嵌的 sRGB PNG，去掉 COLOR_0，把 baseColorFactor 设为白色并使用第一套 UV。硬边透明优先 MASK 或几何裁边。图片最长边 4096，解码总量不超过 2400 万像素。
 

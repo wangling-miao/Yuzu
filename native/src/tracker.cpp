@@ -93,6 +93,9 @@ struct yz_engine {
             label=primary.actual;
             if (mesh.actual!=primary.actual || blend.actual!=primary.actual)
                 label+=" / "+mesh.actual+" / "+blend.actual;
+        } else if(kind==YUZU_PALM) {
+            primary.init(core,path,device,{1,192,192,3},{{1,2016,18},{1,2016,1}});
+            label=primary.actual;
         } else {
             primary.init(core,path,device,{1,3,640,640},{{1,56,8400}});
             label=primary.actual;
@@ -101,6 +104,12 @@ struct yz_engine {
 
     void run(const Frame& f,yz_result& o,yz_lips& lips) {
         const auto image=Square::fit(f);
+        if (kind==YUZU_PALM) {
+            sample<192,false>(f,image,primary.input(),0,1.f/255,0);
+            primary.infer();
+            palms(primary.output(0),primary.output(1),f,o);
+            return;
+        }
         if (kind==YUZU_POSE) {
             sample<yolo_side,true>(f,image,primary.input(),114,1.f/255,0);
             primary.infer();
@@ -164,7 +173,7 @@ int yz_create(uint32_t abi,int kind,const char* device,const char* path,yz_engin
     return guarded(msg,cap,[&]{
         check(abi==YUZU_ABI,"ABI version mismatch");
         check(out && path && *path && device,"missing arguments");
-        check(kind==YUZU_FACE || kind==YUZU_POSE,"invalid pipeline");
+        check(kind==YUZU_FACE || kind==YUZU_POSE || kind==YUZU_PALM,"invalid pipeline");
         check(std::strcmp(device,"CPU")==0 || std::strcmp(device,"NPU")==0,"only CPU or NPU is allowed");
         auto engine=std::make_unique<yz_engine>(kind,device,fs::u8path(path));
         write_text(msg,cap,engine->label);

@@ -10,12 +10,13 @@ public partial class App : Application
     readonly DispatcherTimer render=new(DispatcherPriority.Render) {Interval=TimeSpan.FromMilliseconds(33)};
     readonly CancellationTokenSource exit=new();
     readonly Forms.ContextMenuStrip menu=new();
-    readonly Forms.ToolStripMenuItem status=new("摄像头未启动") { Enabled=false };
-    readonly Forms.ToolStripMenuItem capture=new("启动摄像头");
+    readonly Forms.ToolStripMenuItem status=new("摄像头已关闭") { Enabled=false };
+    readonly Forms.ToolStripMenuItem capture=new("打开摄像头");
     readonly Forms.ToolStripMenuItem demoItem=new("播放离线演示");
     long demoStart=-1;
     readonly Forms.ToolStripMenuItem pass=new("鼠标穿透");
-    readonly Forms.ToolStripMenuItem pin=new("保持置顶");
+    readonly Forms.ToolStripMenuItem mirrorMotion=new("像镜子一样跟随");
+    readonly Forms.ToolStripMenuItem pin=new("桌宠置顶");
     readonly Forms.ToolStripMenuItem leave=new("退出 Yuzu");
     Forms.NotifyIcon? tray;
     Drawing.Icon? icon;
@@ -33,6 +34,12 @@ public partial class App : Application
         base.OnStartup(e);
         try
         {
+            if(e.Args is ["--check-avatar",var path])
+            {
+                AvatarCheck.Show(path);
+                await QuitAsync();
+                return;
+            }
             testing=e.Args is ["--self-test",_,_];
             if (testing)
             {
@@ -48,7 +55,7 @@ public partial class App : Application
                 await RunSmokeAsync(reports!,Path.GetFullPath(e.Args[2]));
                 return;
             }
-            await StartForUserAsync(e.Args.Contains("--demo"));
+            await StartForUserAsync(e.Args.Contains("--demo"),allowAutoStart:!e.Args.Contains("--after-install"));
         }
         catch(Exception ex)
         {
@@ -57,13 +64,13 @@ public partial class App : Application
             await QuitAsync(1);
         }
     }
-    async Task StartForUserAsync(bool demo)
+    async Task StartForUserAsync(bool demo,bool allowAutoStart=true)
     {
         if(demo) { await ShowPetAsync(false); PlayDemo(); }
         else if (runtime.Prefs.Usable)
         {
             await ShowPetAsync(false);
-            if (runtime.Prefs.StartTracking) await ToggleAsync();
+            if (allowAutoStart && runtime.Prefs.StartTracking) await ToggleAsync();
         }
         else await ConfigureAsync();
     }
@@ -79,22 +86,33 @@ public partial class App : Application
         menu.Items.Add(status);
         menu.Items.Add(capture);
         capture.Click+=async (_,_)=>await ToggleAsync();
-        menu.Items.Add("重新运行设置向导…",null,async (_,_)=>await ConfigureAsync());
+        menu.Items.Add("重新运行设置向导",null,async (_,_)=>await ConfigureAsync());
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("导入本地角色…",null,(_,_)=>Import());
-        var examples=new Forms.ToolStripMenuItem("示例角色");
+        menu.Items.Add("导入角色…",null,(_,_)=>Import());
+        menu.Items.Add("检查角色…",null,(_,_)=>{
+            var dialog=new Microsoft.Win32.OpenFileDialog {Title="选择角色进行对比",Filter="3D 角色 (*.glb;*.vrm)|*.glb;*.vrm"};
+            if(dialog.ShowDialog()==true) AvatarCheck.Show(dialog.FileName);
+        });
+        var examples=new Forms.ToolStripMenuItem("内置角色");
         foreach(string name in new[]{"Mint","Orbit"})
             examples.DropDownItems.Add(name,null,(_,_)=>ChangeModel(Runtime.Bundled(name)));
         examples.DropDownItems.Add(new Forms.ToolStripSeparator());
-        examples.DropDownItems.Add("示例与许可…",null,(_,_)=>ExampleInfo.Open((Window?)wizard??pet));
+        examples.DropDownItems.Add("示例与许可",null,(_,_)=>ExampleInfo.Open((Window?)wizard??pet));
         menu.Items.Add(examples);
         demoItem.Click+=(_,_)=>PlayDemo();
         menu.Items.Add(demoItem);
+        menu.Items.Add(mirrorMotion);
+        mirrorMotion.Click+=(_,_)=>{
+            if(pet==null)return;
+            runtime.Prefs=runtime.Prefs with {Mirror=!runtime.Prefs.Mirror};
+            SaveWindow();
+            UpdateMenu();
+        };
         menu.Items.Add(pin);
         pin.Click+=(_,_)=>{ if(pet==null)return; pet.Topmost=!pet.Topmost; SaveWindow(); };
         menu.Items.Add(pass);
         pass.Click+=(_,_)=>SetPass(pet?.ClickThrough!=true);
-        menu.Items.Add("找回桌宠 · 解除穿透",null,(_,_)=>Restore());
+        menu.Items.Add("找回桌宠并解除穿透",null,(_,_)=>Restore());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add(leave);
         leave.Click+=async (_,_)=>await QuitAsync();
@@ -108,9 +126,15 @@ public partial class App : Application
     {
         var s=runtime.Session;
         bool active=pet?.IsVisible==true && !switching && !exiting;
-        status.Text=s==null?"摄像头未启动":s.BothReady?
-            $"面部 {s.FaceState.Actual}   ·   上半身 {s.PoseState.Actual}":"正在设置或设备不可用";
-        capture.Text=s!=null?"暂停并释放摄像头":"启动摄像头";
+        var mode=runtime.Prefs.Mode;
+        status.Text=s==null?"摄像头已关闭":!s.ReadyFor(mode)?"准备跟踪…":mode switch {
+            TrackingMode.Face=>$"面部 {s.FaceState.Actual}",
+            TrackingMode.Raise=>$"面部 {s.FaceState.Actual} · 上半身 {s.PoseState.Actual} · 手掌 {s.PalmState.Actual}",
+            _=>$"面部 {s.FaceState.Actual} · 上半身 {s.PoseState.Actual}"
+        };
+        mirrorMotion.Checked=runtime.Prefs.Mirror;
+        mirrorMotion.Enabled=active;
+        capture.Text=s!=null?"暂停并关闭摄像头":"打开摄像头";
         demoItem.Enabled=active && s==null;
         demoItem.Text=demoStart<0?"播放离线演示":"停止离线演示";
         if(demoStart>=0 && s==null) status.Text="离线演示 · 摄像头未启动";
@@ -151,12 +175,12 @@ public partial class App : Application
     {
         runtime.Prefs=p;
         if(!p.Usable) return;
-        try { runtime.Save(p); } catch(Exception ex) { Notify("未能保存设置。"+ex.Message); }
+        try { runtime.Save(p); } catch(Exception) { Notify("设置保存失败。请检查磁盘空间和文件夹权限。"); }
     }
     void Import()
     {
         if(wizard!=null) { Restore(); return; }
-        var open=new Microsoft.Win32.OpenFileDialog {Title="选择本地角色",Filter="3D 角色 (*.glb;*.vrm)|*.glb;*.vrm"};
+        var open=new Microsoft.Win32.OpenFileDialog {Title="选择你有权使用的角色",Filter="3D 角色 (*.glb;*.vrm)|*.glb;*.vrm"};
         if(open.ShowDialog()==true) ChangeModel(open.FileName);
     }
     void ChangeModel(string path)
@@ -171,7 +195,7 @@ public partial class App : Application
         catch(Exception ex)
         {
             if(testing) throw;
-            MessageBox.Show("已保留原角色。"+Runtime.Friendly(ex),"Yuzu · 模型导入失败");
+            MessageBox.Show(Runtime.AvatarIssue(ex)+"已保留原角色。","Yuzu · 导入失败");
         }
     }
 
@@ -225,10 +249,10 @@ public partial class App : Application
         }
         pet.Topmost=prefs.Topmost;
         try { pet.LoadCharacter(Glb.Load(Runtime.ModelPath(prefs))); }
-        catch(Exception e) when(!string.IsNullOrEmpty(prefs.AvatarPath))
+        catch(Exception) when(!string.IsNullOrEmpty(prefs.AvatarPath))
         {
             pet.LoadCharacter(Glb.Load(Runtime.DefaultModel));
-            Notify("上次的外部角色加载失败，已显示示例。"+e.Message);
+            Notify("上次的角色打不开，已切换到 Mint。请从菜单重新导入。");
         }
         pet.Show();
         render.Start();
@@ -246,7 +270,7 @@ public partial class App : Application
             var prefs=runtime.Prefs;
             var devices=await runtime.Cameras().WaitAsync(TimeSpan.FromSeconds(8),exit.Token);
             if(!devices.Any(d=>d.Id==prefs.CameraId))
-                throw new IOException("原摄像头没有连接。请重新连接后重试，或在向导中换设备。");
+                throw new InvalidOperationException("找不到上次的摄像头。请重新连接，或在设置向导中换一台。");
             try { await runtime.OpenAsync(prefs.CameraId,false,exit.Token); }
             catch(Exception e) { throw new InvalidOperationException(CameraErrors.Describe(e),e); }
             await runtime.TrackAsync(prefs,exit.Token);
@@ -270,13 +294,13 @@ public partial class App : Application
         if(now-lastMenu<600 || switching) return;
         lastMenu=now;
         UpdateMenu();
-        string? error=s?.Problem(now)??s?.FaceState.Error??s?.PoseState.Error;
+        string? error=s?.Problem(now)??s?.FaceState.Error??s?.PoseState.Error??s?.PalmState.Error;
         if(error==null) return;
         switching=true;
         try { await runtime.StopAsync(); }
-        catch(Exception ex) { error+=" "+ex.Message; }
+        catch(Exception) { Notify("关闭摄像头时遇到问题。请退出后重试。"); return; }
         finally { switching=false; }
-        Notify(error+" 已暂停。可在托盘重新启动或运行向导。");
+        Notify(s?.Problem(now)??"跟踪已暂停。请在托盘中重新打开摄像头，或用设置向导检查设备。");
     }
     async Task QuitAsync(int code=0)
     {

@@ -84,8 +84,8 @@ int main(int argc,char** argv) {
             REQUIRE(yz_create(1,1,"NPU",path.c_str(),&handle,msg,sizeof(msg))!=0 && !handle && *msg);
             std::cout<<"PASS missing NPU rejected without fallback\n";
         }
-        for (int type:{YUZU_FACE,YUZU_POSE}) {
-            auto file=(type==YUZU_FACE)?path:path+"/yolo11n-pose.onnx";
+        for (int type:{YUZU_FACE,YUZU_POSE,YUZU_PALM}) {
+            auto file=(type==YUZU_FACE)?path:path+(type==YUZU_POSE?"/yolo11n-pose.onnx":"/palm_detection_lite.tflite");
             if (yz_create(1,type,"CPU",file.c_str(),&handle,msg,sizeof(msg))) throw std::runtime_error(msg);
             REQUIRE(handle && std::string(msg).rfind("CPU",0)==0);
             std::vector<uint8_t> blank(644*480*4,120);

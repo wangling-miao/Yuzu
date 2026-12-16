@@ -64,18 +64,18 @@ static void CheckMotion()
     Require(result is { Valid:true,ElbowsCalibrated:true } && result.Yaw==17,"calibrate from samples");
     // Pose results lag face by 320 ms. Rejecting only the two most recent
     // timestamps would make calibration impossible on this machine.
+    var relaxed=Pose(); relaxed.ElbowL=new(441,384,1);
     var slow=new Calibration();
     Neutral? paired=null;
     for (long time=0;time<4800 && paired==null;time+=40)
     {
         long stamp=(time/360)*360;
-        paired=slow.Add(new(f,time+320,30),new(Pose(),stamp,340),time+360);
+        paired=slow.Add(new(f,time+320,30),new(relaxed,stamp,340),time+360);
     }
     Require(paired is {Valid:true},"pair delayed pose with the matching earlier face");
     // Inference completion gaps can temporarily leave the slow lane stale.
     // The next result must pair with a frame seen during that gap. Test both
     // directions, including rates well below the normal 15/30 fps targets.
-    var relaxed=Pose(); relaxed.ElbowL=new(441,384,1);
     foreach(int period in new[]{360,380,460,600})
     foreach(bool slowBody in new[]{true,false})
     {
@@ -175,7 +175,7 @@ static void CheckCpu(string models,string characters)
         "actual image left/right eye semantics");
     var p=body.Infer(raised);
     var plain=body.Infer(neutral);
-    var calibration=new Calibration();
+    var calibration=new Calibration(TrackingMode.Raise);
     Neutral? zero=null;
     for (int i=0;i<Calibration.Needed;i++)
     {
@@ -185,6 +185,7 @@ static void CheckCpu(string models,string characters)
     Console.WriteLine($"CPU neutral yaw={a.Yaw:F2} pitch={a.Pitch:F2} roll={a.Roll:F2} paired={Motion.Paired(a,plain)} nose={plain.Nose} shoulders={plain.ShoulderL} / {plain.ShoulderR}");
     Require(zero is { Valid:true },"CPU neutral calibration: "+calibration.Hint);
     Speech.Run(face,characters,zero!);
+    Gestures.Pixels(models,face,body,zero!);
     var single=Motion.Map(lf,body.Infer(leftOnly),zero!,false);
     Console.WriteLine($"CPU unilateral left eye={single.RightEye:F2}, other={single.LeftEye:F2}, arm={single.Right.Upper:F1}, mouth={single.Lips.Max:F2}");
     Require(single.RightEye>.3 && single.LeftEye<.08 && single.Right.Upper>55 && single.Lips.Max<.1,
@@ -226,7 +227,7 @@ static void CheckCpu(string models,string characters)
     using var blank=new VideoFrame(640,480,Environment.TickCount64);
     blank.Bytes.AsSpan().Fill(127);
     Require(!face.Infer(blank).Seen && !body.Infer(blank).Seen,"no false detection on blank");
-    Console.WriteLine("PASS actual C# ABI -> C++ -> four CPU networks -> rig -> tracking loss");
+    Console.WriteLine("PASS actual C# ABI -> C++ -> five CPU networks -> rig -> tracking loss");
 }
 
 static async Task CheckSession()
@@ -319,6 +320,7 @@ string tmp=Directory.CreateTempSubdirectory("yuzu-test-").FullName;
 try
 {
     CheckMotion();
+    Gestures.Controlled();
     CheckAvatar(Path.Combine(args[1],"Mint.glb"),false);
     CheckAvatar(Path.Combine(args[1],"Orbit.glb"),true);
     Integration.Variants(args[1],tmp);

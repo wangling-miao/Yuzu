@@ -79,7 +79,9 @@ internal sealed class Camera : ICamera
             if (status==MediaFrameReaderStartStatus.Success) return;
             if (closed || cancellation.IsCancellationRequested) throw new OperationCanceledException(cancellation);
             if (status!=MediaFrameReaderStartStatus.OutputFormatNotSupported || mode==2)
-                throw new InvalidOperationException($"设备可能被占用或格式不支持 ({status})。");
+                throw status==MediaFrameReaderStartStatus.ExclusiveControlNotAvailable ?
+                    new System.Runtime.InteropServices.COMException(status.ToString(),unchecked((int)0x80070020)) :
+                    new InvalidOperationException($"摄像头启动失败 ({status})。");
             next.FrameArrived-=Arrived;
             reader=null;
             next.Dispose();

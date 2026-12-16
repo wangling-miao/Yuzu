@@ -40,7 +40,7 @@ public sealed class Avatar
             var names=new List<string>{"张合"};
             if(Supports(Expression.Funnel)) names.Add("圆唇");
             if(Supports(Expression.Pucker)) names.Add("噘嘴");
-            if(SeparateStretch || Supports(Expression.Stretch)) names.Add("横拉");
+            if(SeparateStretch || Supports(Expression.Stretch)) names.Add("拉伸嘴角");
             if(Supports(Expression.Close)) names.Add("闭唇");
             if(HasSmile) names.Add("微笑");
             return string.Join("、",names);

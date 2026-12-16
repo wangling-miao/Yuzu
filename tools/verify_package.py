@@ -17,7 +17,7 @@ REQUIRED = {
     "openvino_tensorflow_lite_frontend.dll", "openvino_onnx_frontend.dll",
     "vcruntime140.dll", "msvcp140.dll", "tbb12.dll", "README.md", "THIRD_PARTY.md",
     "docs/AVATAR.md", "docs/VERIFICATION.md", "docs/EXAMPLES.md", "docs/CC0-1.0.txt",
-    "docs/Apache-2.0.txt", "docs/OpenVINO/LICENSE",
+    "docs/Apache-2.0.txt", "docs/OpenVINO/LICENSE", "docs/NSIS.txt",
 }
 AVATARS = {"Characters/Mint.glb", "Characters/Orbit.glb"}
 
@@ -67,6 +67,8 @@ def verify(path, expected=None):
         manifest = {s[66:].replace(chr(92), "/"): s[:64] for s in sums}
         check(len(manifest) == len(sums) and set(manifest) == names - {"SHA256SUMS.txt"}, "file list mismatch")
         check(manifest["docs/CC0-1.0.txt"] == CC0, "missing or damaged CC0")
+        check(manifest["docs/NSIS.txt"] == "388357c1215ff403c5ebde3a5ecd273e68f8b79a579996775245d1ee65442aba",
+              "NSIS 3.13 license is missing or damaged")
         for name, sha in manifest.items():
             check(not name.startswith("/") and chr(92) not in name and ":" not in name
                   and ".." not in name.split("/"), name)
@@ -82,14 +84,15 @@ def verify(path, expected=None):
               "unexpected character file")
         for name in sorted(AVATARS):
             sample(name, archive.read(name))
-        models = json.loads((ROOT / "src/Yuzu.Core/models.json").read_text(encoding="utf-8"))["face"]["files"]
+        catalog = json.loads((ROOT / "src/Yuzu.Core/models.json").read_text(encoding="utf-8"))
+        models = catalog["face"]["files"] | catalog["palm"]["files"]
         check({n for n in names if n.startswith("models/") or n.lower().endswith(".tflite")} ==
               {"models/" + k for k in models}, "unexpected models")
         check(all(manifest["models/"+k] == sha for k, sha in models.items()), "bad face models")
         check(not any(n.lower().endswith((".pt", ".onnx", ".task", ".blend", ".mp4", ".avi", ".webm",
                   ".jpeg", ".jpg", ".png", ".wav", ".bmp", ".gif", ".mkv")) for n in names),
               "unexpected media or weight")
-        print(f"PASS {len(manifest)} payload digests, x64 runtime, notices, three pinned face models, no pose weights")
+        print(f"PASS {len(manifest)} payload digests, x64 runtime, notices, three face models plus palm detector, no pose weights")
 
 
 if __name__ == "__main__":

@@ -93,6 +93,7 @@ internal sealed class SurfaceRenderer
 {
     sealed record Texture(int W,int H,byte[] Data);
     readonly Dictionary<byte[],Texture> decoded=[];
+    readonly Dictionary<(Texture Image,Vector4 Tint,float AlphaCutoff),Brush> brushes=[];
     readonly int tile;
     int remaining=24_000_000;
     int rendered=30_000_000;
@@ -146,7 +147,16 @@ internal sealed class SurfaceRenderer
     {
         var bitmap=BitmapSource.Create(w,h,96,96,PixelFormats.Bgra32,null,data,w*4);
         bitmap.Freeze();
-        return new ImageBrush(bitmap) { Stretch=Stretch.Fill };
+        // glTF's UV origin is the upper left. The default relative viewport
+        // expands the UV bounding box of each primitive to the whole atlas.
+        // Preserve [0,1] even for primitives using a tiny color swatch.
+        var brush=new ImageBrush(bitmap) {
+            Stretch=Stretch.Fill,
+            ViewportUnits=BrushMappingMode.Absolute, Viewport=new Rect(0,0,1,1),
+            ViewboxUnits=BrushMappingMode.RelativeToBoundingBox, Viewbox=new Rect(0,0,1,1)
+        };
+        brush.Freeze();
+        return brush;
     }
 
     public Material Build(Part part, MeshGeometry3D mesh, out int[]? remap)
@@ -192,11 +202,17 @@ internal sealed class SurfaceRenderer
             mesh.TriangleIndices=new Int32Collection(part.Triangles);
             if (texture!=null)
             {
-                var pixels=Raster(texture.W,texture.H);
-                for(int i=0;i<pixels.Length;i+=4)
-                    Write(pixels,i,surface.Color(Texel(texture,i),Vector4.One));
+                var key=(texture,surface.Tint,surface.AlphaCutoff);
+                if(!brushes.TryGetValue(key,out var shared))
+                {
+                    var pixels=Raster(texture.W,texture.H);
+                    for(int i=0;i<pixels.Length;i+=4)
+                        Write(pixels,i,surface.Color(Texel(texture,i),Vector4.One));
+                    shared=BrushFor(pixels,texture.W,texture.H);
+                    brushes.Add(key,shared);
+                }
                 mesh.TextureCoordinates=new PointCollection(surface.UV!.Select(t=>new Point(t.X,t.Y)));
-                paint=BrushFor(pixels,texture.W,texture.H);
+                paint=shared;
             }
             else
             {

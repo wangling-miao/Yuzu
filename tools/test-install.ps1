@@ -1,0 +1,193 @@
+#Requires -Version 7.2
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Setup,
+    [Parameter(Mandatory)][string]$Older,
+    [Parameter(Mandatory)][string]$Stage,
+    [Parameter(Mandatory)][string]$Report,
+    [Parameter(Mandatory)][string]$Version
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:YUZU_LAUNCH_TEST -ne 'github-hosted' -or
+        $env:GITHUB_REPOSITORY -ne 'wangling-miao/anime-desktop-pet') {
+    throw 'Installer acceptance runs only in the disposable GitHub-hosted Windows job.'
+}
+$root = Join-Path $env:LOCALAPPDATA 'Programs\YuzuDesktopPet'
+$profileDir = Join-Path $env:LOCALAPPDATA 'YuzuDesktopPet'
+$link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Yuzu 桌宠.lnk'
+$arp = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\YuzuDesktopPet-3DECE8C9-7BA0-4974-B100-48A5322D7984'
+$exe = Join-Path $root 'Yuzu.exe'
+$uninstaller = Join-Path $root 'Uninstall.exe'
+$settings = Join-Path $profileDir 'settings.json'
+$log = Join-Path $Report 'installer.txt'
+$fixture = Join-Path $env:RUNNER_TEMP ("Yuzu 角色 " + [guid]::NewGuid().ToString('N'))
+$external = Join-Path $fixture '自选角色.glb'
+$foreign = Join-Path $root 'Characters\留给用户.glb'
+$cache = Join-Path $profileDir 'models\keep.txt'
+$sibling = Join-Path (Split-Path $root) ('AnotherApp-' + [guid]::NewGuid().ToString('N'))
+$unrelated = Join-Path $sibling 'keep.txt'
+function Confirm-Test($ok, [string]$what) {
+    if (!$ok) { throw "FAIL $what" }
+    "PASS $what" | Tee-Object -FilePath $log -Append | Write-Host
+}
+function Wait-Test([scriptblock]$test, [string]$description, [int]$seconds=40) {
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    do {
+        $value = & $test
+        if ($value) { return $value }
+        Start-Sleep -Milliseconds 150
+    } while ($clock.Elapsed.TotalSeconds -lt $seconds)
+    throw "Timeout: $description"
+}
+function Start-Program([string]$path, [string[]]$paramsList=@()) {
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = $path
+    $start.WorkingDirectory = Split-Path $path
+    $start.UseShellExecute = $false
+    foreach ($arg in $paramsList) { $start.ArgumentList.Add($arg) }
+    return [Diagnostics.Process]::Start($start)
+}
+function Assert-Exit($process, [string]$description, [bool]$shouldPass=$true) {
+    if (!$process.WaitForExit(100000)) { throw "Timeout: $description" }
+    Confirm-Test (($process.ExitCode -eq 0) -eq $shouldPass) "$description / exit code $($process.ExitCode)"
+    $process.Dispose()
+}
+function Get-Snapshot {
+    $list=@()
+    foreach ($path in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run',
+                       'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce') {
+        if (Test-Path $path) {
+            $key=Get-Item $path
+            foreach ($name in $key.GetValueNames()) {
+                if ("$name $($key.GetValue($name))" -match 'Yuzu') { $list+="$path $name $($key.GetValue($name))" }
+            }
+        }
+    }
+    $list+=@(Get-ChildItem ([Environment]::GetFolderPath('Startup')) -Filter '*Yuzu*' | ForEach-Object Name)
+    return ($list -join '|')
+}
+foreach ($path in $root,$link,$arp,$settings,$fixture,$sibling,$cache) {
+    if (Test-Path -LiteralPath $path) { throw 'Test needs an empty runner profile' }
+}
+$autoBefore=Get-Snapshot
+$shortcutReader=New-Object -ComObject WScript.Shell
+function Confirm-Install([string]$expected) {
+    $key=Get-ItemProperty $arp
+    Confirm-Test ($key.DisplayName -eq 'Yuzu 桌宠' -and $key.DisplayVersion -eq $expected -and
+        $key.InstallLocation -eq $root -and $key.UninstallString -eq ('"'+$uninstaller+'"') -and
+        $key.QuietUninstallString -eq ('"'+$uninstaller+'" /S')) "per-user uninstall registration $expected"
+    Confirm-Test ((Test-Path $link) -and $shortcutReader.CreateShortcut($link).TargetPath -eq $exe -and
+        !(Test-Path ($arp -replace '^HKCU:', 'HKLM:')) -and (Get-Snapshot) -eq $autoBefore) 'Start menu points to installed EXE, no machine-level registration or Yuzu startup entry'
+    $total=0
+    Get-ChildItem $Stage -Recurse -File | ForEach-Object {
+        $relative=[IO.Path]::GetRelativePath($Stage,$_.FullName)
+        $target=Join-Path $root $relative
+        if ((Get-FileHash $_.FullName).Hash -ne (Get-FileHash $target).Hash) { throw "Installed file mismatch: $relative" }
+        $total++
+    }
+    Confirm-Test ($total -gt 300 -and (Test-Path $uninstaller)) "$total installed files identical to portable package including licenses"
+}
+function Confirm-Uninstalled {
+    Wait-Test { !(Test-Path $arp) -and !(Test-Path $uninstaller) -and !(Test-Path $exe) -and !(Test-Path $link) } 'uninstall registry, EXEs and shortcut' | Out-Null
+    Confirm-Test ((Get-Snapshot) -eq $autoBefore) 'uninstalled, no registered startup entry'
+}
+function Close-Wizard($process, [string]$description) {
+    Wait-Test {
+        $process.Refresh()
+        if ($process.HasExited) { throw "Yuzu exited early with $($process.ExitCode)" }
+        $process.MainWindowTitle -match 'Yuzu\s+·\s+桌宠设置' -and $process.Responding
+    } 'installed application wizard' | Out-Null
+    Confirm-Test ($process.MainModule.FileName -eq $exe -and !(Test-Path $settings)) "$description, responsive first-run wizard before consent"
+    if (!$process.CloseMainWindow()) { throw 'Cannot close installed application' }
+    Assert-Exit $process 'close installed application'
+    Confirm-Test (!(Test-Path $settings)) 'no completed settings without consent'
+}
+
+# Render only the known NSIS window. Never read the desktop or any other app.
+Add-Type -Path (Join-Path $PSScriptRoot 'InstallerWindow.cs')
+Add-Type -AssemblyName System.Drawing
+function Test-Dialog([uint32]$ownerId,[string]$caption,[string]$page,[string]$name) {
+    $handle=Wait-Test {
+        $found=[InstallerWindow]::Find($ownerId,$caption,$page)
+        if ($found -ne [IntPtr]::Zero) { $found }
+    } "installer page $page" 75
+    Start-Sleep -Milliseconds 300
+    $rect=[InstallerWindow]::Bounds($handle)
+    $bitmap=[Drawing.Bitmap]::new(($rect.Right-$rect.Left),($rect.Bottom-$rect.Top),[Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $g=[Drawing.Graphics]::FromImage($bitmap)
+    $dc=$g.GetHdc()
+    try {
+        if (![InstallerWindow]::PrintWindow($handle,$dc,0)) { throw "Could not render $page" }
+    } finally {
+        $g.ReleaseHdc($dc)
+        $g.Dispose()
+    }
+    $bitmap.Save((Join-Path $Report "$name.png"),[Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+    $visible=[InstallerWindow]::VisibleText($handle)
+    Add-Content -Path (Join-Path $Report 'installer-pages.txt') -Value "$name`n$visible"
+    Confirm-Test ($visible.Contains($page)) "ordinary UI $name / $page"
+    [InstallerWindow]::Next($handle)
+}
+
+# First run via the ordinary Chinese UI, including the final Open Yuzu action.
+$install=Start-Program $Setup
+Test-Dialog $install.Id '安装 Yuzu 桌宠' '安装到你的 Windows 账户' 'install-start'
+Test-Dialog $install.Id '安装 Yuzu 桌宠' '安装完成' 'install-finish'
+Assert-Exit $install 'interactive per-user installation'
+Confirm-Install $Version
+$app=Wait-Test { Get-Process -Name Yuzu -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | Select-Object -First 1 } 'launch from installer'
+Close-Wizard $app 'installer finish action'
+$app=Start-Program $exe
+Wait-Test { $app.Refresh(); $app.MainWindowTitle -match 'Yuzu\s+·\s+桌宠设置' } 'second launch from installed EXE' | Out-Null
+Assert-Exit (Start-Program $Setup @('/S')) 'running application blocks overwriting live files' $false
+Close-Wizard $app 'direct installed EXE, no arguments'
+$remove=Start-Program $uninstaller
+# NSIS starts a temporary uninstaller copy to unlock the original executable.
+Test-Dialog 0 '卸载 Yuzu 桌宠' '将移除应用' 'uninstall-start'
+Test-Dialog 0 '卸载 Yuzu 桌宠' '卸载完成' 'uninstall-finish'
+Assert-Exit $remove 'uninstall launcher'
+Confirm-Uninstalled
+Wait-Test { !(Test-Path $root) } 'empty program folder removed' | Out-Null
+Confirm-Test (!(Test-Path $settings)) 'fresh uninstall left no installed directory or completed profile'
+
+# First installer release. Use the same installer script and full payload under
+# a lower, never-published test version. Replace one owned file to prove upgrade.
+Assert-Exit (Start-Program $Older @('/S')) 'install private test baseline silently'
+Confirm-Install '0.2.99'
+New-Item -Type Directory -Path $fixture,$sibling,(Split-Path $cache) -Force | Out-Null
+Copy-Item (Join-Path $root 'Characters\Orbit.glb') $external
+Copy-Item (Join-Path $root 'Characters\Mint.glb') $foreign
+Set-Content $cache 'test model cache'
+Set-Content $unrelated 'another application'
+@{
+    Version=1; Complete=$true; CameraId='synthetic-ci'; StartTracking=$false; AvatarPath=$external
+    Mirror=$true; Size=1.25; Topmost=$false
+} | ConvertTo-Json | Set-Content -Path $settings -Encoding utf8NoBOM
+$kept=@{}
+foreach ($path in $settings,$external,$foreign,$cache,$unrelated) { $kept[$path]=(Get-FileHash $path).Hash }
+function Confirm-UserFiles([string]$operation) {
+    foreach ($path in $kept.Keys) {
+        if (!(Test-Path -LiteralPath $path) -or (Get-FileHash -LiteralPath $path).Hash -ne $kept[$path]) {
+            throw "A user or unrelated file changed during $operation"
+        }
+    }
+    Confirm-Test $true "$operation preserved settings, external GLB, extra character, cache, sibling app"
+}
+Set-Content (Join-Path $root 'README.md') 'previous test version'
+Assert-Exit (Start-Program $Setup @('/S')) "in-place upgrade 0.2.99 to $Version"
+Confirm-Install $Version
+Confirm-UserFiles 'upgrade'
+Assert-Exit (Start-Program $Older @('/S')) 'downgrade refused' $false
+Assert-Exit (Start-Program $Setup @('/S')) 'same-version repair'
+Confirm-UserFiles 'repair'
+Assert-Exit (Start-Program $uninstaller @('/S')) 'silent uninstall launcher'
+Confirm-Uninstalled
+Confirm-UserFiles 'uninstall'
+$remaining=@(Get-ChildItem $root -File -Recurse -Force)
+Confirm-Test ($remaining.Count -eq 1 -and $remaining[0].FullName -eq $foreign) 'only the extra user GLB remains in program directory'
+Assert-Exit (Start-Program $Setup @('/S')) 'nonempty unowned directory rejected' $false
+Confirm-UserFiles 'collision refusal'
+Confirm-Test (!(Test-Path $arp) -and !(Test-Path $link) -and !(Test-Path $exe)) 'no registration left after collision test'
+'PASS installer acceptance complete' | Tee-Object -FilePath $log -Append | Write-Host

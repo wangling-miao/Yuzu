@@ -44,7 +44,7 @@ internal static class Soak
         var face=new Meter(Pipeline.Face,models);
         var body=new Meter(Pipeline.Pose,models);
         var smoother=new Smoother();
-        var calibration=new Calibration();
+        var calibration=new Calibration(TrackingMode.Raise);
         bool calibrated=false;
         var zero=new Neutral(Smile:.5f);
         int offered=0,loss=0,recovery=0,actions=0,lastLoss=-1,lastRecovery=-1,lastAction=-1,report=0;
@@ -71,7 +71,7 @@ internal static class Soak
                 {
                     calibrated=true;
                     zero=sample;
-                    Console.WriteLine($"PASS calibrated real face and pose at {ms}ms");
+                    Console.WriteLine($"PASS calibrated face in close-up mode at {ms}ms");
                 }
                 var rig=smoother.At(now,a.Latest,b.Latest,zero,false);
                 if(phase is >=2500 and <6000)

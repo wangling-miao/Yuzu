@@ -2,12 +2,15 @@ using System.Text.Json;
 
 namespace Yuzu.Core;
 
+public enum TrackingMode { Full, Raise, Face }
+
 public sealed record Preferences
 {
     public int Version { get; init; } = 1;
     public bool Complete { get; init; }
     public string CameraId { get; init; } = "";
-    public bool Mirror { get; init; }
+    public bool Mirror { get; init; } = true;
+    public TrackingMode Mode { get; init; } = TrackingMode.Full;
     public bool PreviewMirror { get; init; } = true;
     public Backend Face { get; init; } = Backend.CPU;
     public Backend Pose { get; init; } = Backend.CPU;
@@ -21,7 +24,7 @@ public sealed record Preferences
     public double? Left { get; init; }
     public double? Top { get; init; }
     public bool Usable => Complete && Version == 1 && !string.IsNullOrWhiteSpace(CameraId) &&
-        Enum.IsDefined(Face) && Enum.IsDefined(Pose) && FaceRate is >= 5 and <= 60 && PoseRate is >= 5 and <= 60 &&
+        Enum.IsDefined(Mode) && Enum.IsDefined(Face) && Enum.IsDefined(Pose) && FaceRate is >= 5 and <= 60 && PoseRate is >= 5 and <= 60 &&
         Zero is { Valid: true } && Size is >= .55 and <= 2.5;
 
     public static Preferences Load(string path)

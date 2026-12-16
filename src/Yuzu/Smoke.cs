@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Drawing=System.Drawing;
 using System.Net;
 using System.Net.Http;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -44,6 +45,35 @@ public partial class App
             return frame;
         }
 
+        // The atlas is generated in the private test directory, not bundled.
+        // Read actual WPF pixels so that white silhouettes and swapped axes
+        // are distinguishable from a successful asset parse.
+        var atlasPath=Path.Combine(weights,"atlas.glb");
+        var control=new AvatarCheck(atlasPath,true).Render(Rig.Neutral);
+        var quadrantTest=new AvatarCheck(atlasPath);
+        var actual=quadrantTest.Render(Rig.Neutral);
+        var wink=quadrantTest.Render(Rig.Neutral with { RightEye=1 });
+        bool quadrant=actual.Quadrants(out var rgb);
+        control.Quadrants(out var older);
+        foreach(var (title,pixels) in new[]{("relative",control),("atlas",actual),("atlas-wink",wink)})
+        {
+            var encoder=new PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(pixels.Bitmap));
+            using var file=File.Create(Path.Combine(output,title+".png"));
+            encoder.Save(file);
+        }
+        string colors=$"relative {control.Detail} RGB={older}\nabsolute {actual.Detail} RGB={rgb} winkChanged={actual.Changed(wink)}";
+        File.WriteAllText(Path.Combine(output,"atlas.txt"),colors);
+        Check(quadrant && actual.Solid>10000 && actual.Colorful>actual.Solid*.94 &&
+            actual.White<actual.Solid*.01 && actual.Pixels[3]==0 && actual.Changed(wink)>500,
+            "unlit PNG atlas must be red/green/blue/yellow on transparent background "+colors);
+        Mark("shared UV atlas WPF on transparent desktop: "+colors);
+        var mintCheck=new AvatarCheck(Runtime.DefaultModel);
+        var reference=mintCheck.Render(Rig.Neutral);
+        Check(reference.Colorful>500 && reference.Changed(mintCheck.Render(Rig.Neutral with { LeftEye=1,RightEye=1 }))>8,
+            "independent Mint color and eyelid reference");
+        Mark("offline character comparison uses colored Mint and a full closure");
+
         // Real Windows bitmap conversion and buffer ownership, without
         // opening a sensor. Exercise both BGRA and a native gray format.
         using(var sample=Synthetic.Draw())
@@ -69,7 +99,15 @@ public partial class App
         await Until(()=>wizard?.IsLoaded==true,"setup launch");
         var w=wizard!;
         Check(!runtime.Prefs.Complete && w.CurrentStep==0 && runtime.Session==null && opens==0,"privacy gate");
-        Snapshot((FrameworkElement)w.Content,Path.Combine(output,"setup.png"));
+        void Page(string name)
+        {
+            var view=(FrameworkElement)w.Content;
+            view.UpdateLayout();
+            var point=w.Next.TranslatePoint(new Point(w.Next.ActualWidth,w.Next.ActualHeight),view);
+            Check(point.X<=view.ActualWidth && point.Y<=view.ActualHeight,"navigation clipped on "+name);
+            Snapshot(view,Path.Combine(output,name+".png"));
+        }
+        Page("setup");
         Mark("first launch wizard, privacy gate and packaged asset");
         // Exercise constrained work areas and high-density render targets.
         // The runner's actual monitor DPI and the user's display are untouched.
@@ -115,6 +153,8 @@ public partial class App
         w.PickAvatar=()=>invalid;
         Press(w.ChooseAvatar);
         Check(w.StageCaption.Text=="外部 演示" && w.CurrentError.Contains("保留原角色"),"broken GLB changed selection");
+        Check(w.ErrorPanel.IsVisible && w.ErrorDetail.Text.Length>0 && !w.ErrorPanel.IsExpanded,"import error details");
+        Page("invalid-role");
         w.CharacterBox.SelectedIndex=0;
         Check(w.StageCaption.Text=="Mint" && w.CurrentError.Length==0,"switch to sample");
         Mark("import via wizard with injected file picker, invalid file preserves current GLB, switch back to sample");
@@ -131,11 +171,21 @@ public partial class App
         Press(w.Next);
         await Until(()=>!w.Busy && w.CurrentStep==1,"device check");
         Check(!w.Next.IsEnabled && runtime.Session==null,"absent camera should not pass");
+        Page("camera-missing");
         Mark("no camera blocked");
+        var listCameras=runtime.Cameras;
+        runtime.Cameras=()=>Task.FromException<CameraInfo[]>(new UnauthorizedAccessException());
+        Press(w.Refresh);
+        await Until(()=>!w.Busy,"privacy gate");
+        Check(!w.Next.IsEnabled && w.CameraResult.Text.Contains("权限") && opens==0,"denied camera permission");
+        Page("camera-denied");
+        Mark("permission denied before opening a synthetic sensor");
+        runtime.Cameras=listCameras;
         available=true; occupied=true;
         Press(w.Refresh);
         await Until(()=>!w.Busy,"busy check");
         Check(!w.Next.IsEnabled && runtime.Session==null && w.CameraResult.Text.Contains("占用"),"camera busy");
+        Page("camera-busy");
         Mark("busy camera blocked, failure explained");
         occupied=false;
         Press(w.Refresh);
@@ -145,19 +195,40 @@ public partial class App
         await Until(()=>!w.Busy && w.Next.IsEnabled && activeCamera=="two" && w.Preview.Source!=null,"switch preview");
         Check(opens==3 && releases==2,"previous camera was not released");
         Snapshot((FrameworkElement)w.Content,Path.Combine(output,"camera.png"));
+        w.SystemDetails.IsExpanded=true;
+        Page("device-details");
+        w.SystemDetails.IsExpanded=false;
         Mark("switch to second synthetic camera, old stream released before the new preview");
         Press(w.Next);
         await Until(()=>!w.Busy && w.CurrentStep==2,"installer");
         Check(runtime.Session==null && !w.Next.IsEnabled && !w.Accept.IsChecked.GetValueOrDefault(),"no model, no consent");
         Check(!w.Fetch.IsEnabled && !w.Offline.IsEnabled,"license gate");
+        Page("models");
+        w.TrackingChoice.SelectedIndex=(int)TrackingMode.Face;
+        await Until(()=>!w.Busy && w.Next.IsEnabled && !w.Accept.IsVisible && !w.Fetch.IsVisible,"face without external weights");
+        Page("face-only-models");
+        Press(w.Next);
+        await Until(()=>!w.Busy && w.CurrentStep==3 && w.Next.IsEnabled,"local face only",45000);
+        Check(runtime.Session!.FaceState.Ready && !runtime.Session.PoseState.Ready &&
+            !runtime.Session.PalmState.Ready && runtime.Session.Pose==null,"only face loaded");
+        Press(w.Next);
+        await Until(()=>w.CurrentStep==4 && w.FinalState.Text.Contains("只跟踪脸"),"face only calibration");
+        Page("face-only");
+        Press(w.Previous);
+        await Until(()=>!w.Busy && w.CurrentStep==3,"leave face calibration");
+        w.LiveChoice.SelectedIndex=(int)TrackingMode.Full;
+        await Until(()=>!w.Busy && w.CurrentStep==2 && !w.Next.IsEnabled && w.Accept.IsVisible,"full requires consent");
+        Check(runtime.Session==null && !w.Accept.IsChecked.GetValueOrDefault(),"mode switch must not bypass license");
+        Mark("face-only starts and calibrates without downloading pose or starting arms, consent required on switch");
         w.Accept.IsChecked=true;
         w.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Press(w.Fetch);
         await Until(()=>!w.Busy,"offline network");
         Check(!w.Next.IsEnabled && w.CurrentError.Contains("下载失败") && w.Fetch.IsEnabled,"HTTP failure and retry");
+        Page("download-error");
         Press(w.Fetch);
         await Until(()=>!w.Busy,"bad checksum");
-        Check(!w.Next.IsEnabled && w.CurrentError.Contains("SHA-256") && w.Offline.IsEnabled,"digest failure and local repair");
+        Check(!w.Next.IsEnabled && w.CurrentError.Contains("校验失败") && !w.CurrentError.Contains("SHA-256") && w.ErrorDetail.Text.Contains("SHA-256") && w.Offline.IsEnabled,"digest failure and local repair");
         Snapshot((FrameworkElement)w.Content,Path.Combine(output,"checksum-error.png"));
         w.SelectPackage=name=>Path.Combine(weights,name);
         Press(w.Offline);
@@ -176,13 +247,27 @@ public partial class App
             await Until(()=>!w.Busy,"NPU failure",45000);
             Check(w.CurrentStep==2 && w.BackendInfo.Text.Contains("NPU") && runtime.Session==null,
                 "missing NPU must not fall back to CPU");
-            w.FaceDevice.SelectedItem=Backend.CPU;
+            Check(w.UseCpu.IsVisible && w.FaceDevice.SelectedItem is Backend.NPU && w.BodyDevice.SelectedItem is Backend.CPU,
+                "device choice must be preserved until user retries");
+            Page("npu-missing");
+            Press(w.UseCpu);
             Mark("absent NPU refused by UI, explicitly selected CPU for retry");
         }
-        Press(w.Next);
+        else Press(w.Next);
         await Until(()=>!w.Busy,"compile models",60000);
         Check(w.CurrentStep==3,w.CurrentError+" / "+w.BackendInfo.Text);
         Check(runtime.Session!.FaceState.Actual.StartsWith("CPU") && runtime.Session.PoseState.Actual.StartsWith("CPU"),"CPU execution");
+        Check(w.MotionMirror.IsChecked==true && w.PreviewMirror.IsChecked==true,"fresh profile mirrors");
+        Press(w.Next);
+        await Until(()=>!w.Busy && w.CalibrationInfo.Text.Contains("举手模式"),"missing wrists must block full calibration");
+        Check(!w.Calibrated && !w.Next.IsEnabled && !w.Tracking.Text.Contains("手臂已校准"),"premature arm success");
+        Page("framing");
+        w.LiveChoice.SelectedIndex=(int)TrackingMode.Raise;
+        await Until(()=>!w.Busy && w.Next.IsEnabled && runtime.Session?.PalmState.Ready==true && w.Tracking.Text.Contains("把手抬到镜头里"),
+            "near mode",45000);
+        Check(runtime.Session!.PalmState.Actual.StartsWith("CPU") && !w.Tracking.Text.Contains("上半身已跟踪"),"hand device separate");
+        Page("raise");
+        Mark("full calibration rejects cropped wrists, explicit close-up and palm CPU ready");
         var calibrationTimer=Stopwatch.StartNew();
         Press(w.Next);
         long lastMark=-1;
@@ -201,7 +286,7 @@ public partial class App
         }
         await Until(Calibrated,"calibration");
         Mark($"first calibration in {calibrationTimer.ElapsedMilliseconds} ms");
-        await Until(()=>w.FinalState.Text.Contains("CPU") && w.MouthState.Text.Contains("口型信号"),"live device and mouth indicators");
+        await Until(()=>w.FinalState.Text.Contains("CPU") && w.MouthState.Text.Contains("口型"),"live device and mouth indicators");
         await Until(()=>w.LastPose.Smile<.03f && w.LastPose.Lips.Max<.02f,"settled face after first calibration");
         Snapshot((FrameworkElement)w.Content,Path.Combine(output,"tracking-cropped.png"));
         Mark("synthetic camera -> both actual OpenVINO CPU pipelines -> calibration");
@@ -219,6 +304,11 @@ public partial class App
         await Follow(3,"wide",r=>r.Lips.Stretch>.4f && r.Jaw<.14f);
         await Follow(4,"sealed",r=>r.Lips.Close>.15f && r.Jaw<.04f);
         await Follow(5,"purse",r=>r.Lips.Pucker>.6f);
+        await Follow(6,"mirror-default",r=>r.Left.Upper< -50 && r.LeftEye>.30 && r.RightEye<.08);
+        await Until(()=>w.FinalState.Text.Contains("左手已抬起"),"one near palm");
+        Page("raise-left");
+        w.FinalMirror.IsChecked=false;
+        w.FinalMirror.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Follow(6,"left",r=>r.Right.Upper>55 && r.RightEye>.3 && r.LeftEye<.08 && r.Lips.Max<.1);
         w.PreviewMirror.IsChecked=false;
         w.PreviewMirror.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -229,6 +319,11 @@ public partial class App
         await Follow(6,"reflected",r=>r.Left.Upper< -55 && r.LeftEye>.3 && r.RightEye<.08);
         w.MotionMirror.IsChecked=false;
         w.MotionMirror.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Follow(11,"both-close",r=>r.Left.Upper< -50 && r.Right.Upper>50);
+        await Until(()=>w.FinalState.Text.Contains("双手已抬起"),"two near palms");
+        await Follow(12,"lowered-close",r=>Math.Abs(r.Left.Upper+12)<.4 && Math.Abs(r.Right.Upper-12)<.4);
+        Check(w.FinalState.Text.Contains("把手抬到镜头里"),"hands out of view must not claim success");
+        Mark("real cropped CPU frames: single and both hands, lowering, independent mirror controls");
         await Follow(7,"absent",r=>runtime.Session?.Face?.Data.Seen==false && runtime.Session?.Pose?.Data.Seen==false &&
             r.LeftEye<.01 && r.RightEye<.01 && Math.Abs(r.Left.Upper+12)<.2 && r.Lips.Max<.01);
         await Follow(0,"neutral",r=>runtime.Session?.Face?.Data.Seen==true && runtime.Session?.Pose?.Data.Seen==true &&
@@ -242,6 +337,8 @@ public partial class App
             "uncropped forearms and wrists");
         Press(w.Previous);
         await Until(()=>w.CurrentStep==3 && !w.Busy && w.Next.IsEnabled,"recalibration page");
+        w.LiveChoice.SelectedIndex=(int)TrackingMode.Full;
+        await Until(()=>!w.Busy && w.Next.IsEnabled && runtime.Session?.PalmState.Ready==false,"stop supplemental detector",45000);
         await Until(()=>w.Tracking.Text.Contains("手肘 2 / 2") && w.Tracking.Text.Contains("手腕 2 / 2"),"updated joint counters");
         Snapshot((FrameworkElement)w.Content,Path.Combine(output,"calibration.png"));
         lastMark=-1;
@@ -250,9 +347,19 @@ public partial class App
         await Until(Calibrated,"full arm calibration");
         Mark($"full arm recalibration in {calibrationTimer.ElapsedMilliseconds} ms");
         await Until(()=>w.FinalState.Text.Contains("手臂已校准") && w.FinalState.Text.Contains("CPU") &&
-            w.MouthState.Text.Contains("口型信号") && w.LastPose.Lips.Max<.02f && w.LastPose.Smile<.03f,
+            w.MouthState.Text.Contains("口型") && w.LastPose.Lips.Max<.02f && w.LastPose.Smile<.03f,
             "both elbows calibrated and face at rest");
         Snapshot((FrameworkElement)w.Content,Path.Combine(output,"tracking.png"));
+        Press(w.CalibrateBlink);
+        Check(!w.Next.IsEnabled && w.BlinkInfo.Text.Contains("闭上"),"eye range instruction");
+        Volatile.Write(ref stimulus,13);
+        await Until(()=>w.BlinkInfo.Text.Contains("已校准") && w.Next.IsEnabled && w.LastPose.LeftEye==1 && w.LastPose.RightEye==1,
+            "closed range capture",8000);
+        w.BlinkDetails.IsExpanded=true;
+        await Until(()=>w.BlinkSignals.Text.Contains("原始值") && w.BlinkSignals.Text.Contains("100"),"raw and mapped signals");
+        Page("closed-eyes");
+        w.BlinkDetails.IsExpanded=false;
+        Mark("separate eye calibration from generated closed eyes reaches both complete weights");
         await Follow(9,"shrug",r=>r.Right.Lift>.069f && Math.Abs(r.Left.Lift)<.012f);
         Mark($"left shoulder lift {w.LastPose.Right.Lift:F3}, other {w.LastPose.Left.Lift:F3}");
         await Follow(10,"right",r=>r.Left.Upper< -55 && r.LeftEye>.17 && r.RightEye<.08);
@@ -264,8 +371,17 @@ public partial class App
         Check(wizard==null && window.AllowsTransparency && window.Topmost && window.WindowStyle==WindowStyle.None,"overlay flags");
         Check(!window.ShowInTaskbar && tray?.Visible==true,"tray present");
         using(var again=new Runtime(runtime.DataPath))
-            Check(again.Prefs.Usable && again.Prefs.CameraId=="two" && !again.Prefs.StartTracking,"persisted restart with camera opt-in off");
+            Check(again.Prefs.Usable && again.Prefs.CameraId=="two" && !again.Prefs.StartTracking && again.Prefs.Zero.ClosedL>0 && again.Prefs.Mode==TrackingMode.Full,"persisted restart with camera opt-in off");
         Mark("successful settings reload, transparent borderless topmost overlay");
+        menu.Show(new Drawing.Point(12,12));
+        await Task.Delay(120);
+        using(var image=new Drawing.Bitmap(menu.Width,menu.Height))
+        {
+            menu.DrawToBitmap(image,new Drawing.Rectangle(0,0,menu.Width,menu.Height));
+            image.Save(Path.Combine(output,"tray-menu.png"),Drawing.Imaging.ImageFormat.Png);
+        }
+        menu.Close();
+        Mark("tray menu renders actions and actual execution devices");
         render.Stop();
         foreach(string name in new[]{"Mint","Orbit"})
         {
@@ -323,6 +439,10 @@ public partial class App
             Cameras=previousRuntime.Cameras,CameraFactory=previousRuntime.CameraFactory };
         previousRuntime.Dispose();
         before=opens;
+        await StartForUserAsync(false,allowAutoStart:false);
+        Check(opens==before && runtime.Session==null && runtime.Prefs.StartTracking,
+            "installer launch must not open a camera or change opt-in");
+        Mark("installer launch preserves opt-in without opening a camera");
         await StartForUserAsync(false);
         Check(wizard==null && opens==before+1 && activeCamera=="two" && runtime.Session?.BothReady==true,"explicit camera opt-in ignored");
         Mark("opt-in restart opened only the selected synthetic device");
@@ -363,13 +483,16 @@ public partial class App
                 using var wide=Synthetic.Draw(jaw:.18f,mouthWidth:1.42f);
                 using var closed=Synthetic.Draw(compression:1);
                 using var purse=Synthetic.Draw(jaw:.11f,mouthWidth:.52f);
-                using var left=Synthetic.Draw(lift:1,leftBlink:1);
+                using var left=Synthetic.Draw(height:342,nearHands:1,palmOffset:116,leftBlink:1);
                 using var blank=new VideoFrame(640,480,0);
                 blank.Bytes.AsSpan().Fill(123);
                 using var full=Synthetic.Draw(height:600);
                 using var shrug=Synthetic.Draw(height:600,shrug:1);
                 using var right=Synthetic.Draw(height:600,rightLift:1,rightBlink:1);
-                VideoFrame[] sequence=[neutral,open,round,wide,closed,purse,left,blank,full,shrug,right];
+                using var both=Synthetic.Draw(height:342,nearHands:3,palmOffset:116);
+                using var lowered=Synthetic.Draw(height:342,nearHands:3,palmOffset:127,wristY:291);
+                using var eyes=Synthetic.Draw(height:600,shut:1);
+                VideoFrame[] sequence=[neutral,open,round,wide,closed,purse,left,blank,full,shrug,right,both,lowered,eyes];
                 try
                 {
                     while(!ct.IsCancellationRequested)

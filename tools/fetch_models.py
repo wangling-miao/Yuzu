@@ -36,7 +36,7 @@ def main():
                         help="Also fetch Ultralytics AGPL-3.0 weights for local tests, never packaging")
     args = parser.parse_args()
     args.directory.mkdir(parents=True, exist_ok=True)
-    for name in (["face", "pose"] if args.test_pose else ["face"]):
+    for name in (["face", "palm", "pose"] if args.test_pose else ["face", "palm"]):
         package = manifest[name]
         for filename, sha in package["files"].items():
             path = args.directory / filename
@@ -51,7 +51,7 @@ def main():
                 for filename, sha in package["files"].items():
                     (args.directory / filename).write_bytes(checked(archive.read(filename), sha))
         else:
-            (args.directory / "yolo11n-pose.onnx").write_bytes(data)
+            (args.directory / next(iter(package["files"]))).write_bytes(data)
         print(name, "verified", package["sha256"])
 
 

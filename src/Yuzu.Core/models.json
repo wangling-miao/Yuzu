@@ -9,6 +9,14 @@
       "face_blendshapes.tflite": "4f36dded049db18d76048567439b2a7f58f1daabc00d78bfe8f3ad396a2d2082"
     }
   },
+  "palm": {
+    "url": "https://storage.googleapis.com/mediapipe-assets/palm_detection_lite.tflite",
+    "sha256": "e9a4aaddf90dda56a87235303cf00e4c2d3fb28725f68fd88772997dac905c18",
+    "maxBytes": 1985440,
+    "files": {
+      "palm_detection_lite.tflite": "e9a4aaddf90dda56a87235303cf00e4c2d3fb28725f68fd88772997dac905c18"
+    }
+  },
   "pose": {
     "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11n-pose.onnx",
     "sha256": "93e2866b0ce678f99b4dd88af0c12e9ea2edf079a361dc2ecbc6226b77ff6408",

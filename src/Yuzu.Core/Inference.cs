@@ -6,7 +6,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Yuzu.Core;
 
-public enum Pipeline { Face = 1, Pose = 2 }
+public enum Pipeline { Face = 1, Pose = 2, Palm = 3 }
 public enum Backend { CPU, NPU }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
@@ -30,7 +30,7 @@ public struct Observation
     public readonly bool Seen => Present == 1 && Confidence >= .45f;
 }
 
-public sealed record Sample(Observation Data, long Time, double Milliseconds = 0)
+public sealed record Sample(Observation Data, long Time, double Milliseconds = 0, int Width = 0, int Height = 0)
 {
     // Time is the camera exposure timestamp, not when inference completed.
     // Give slow devices their measured inference latency, with a hard ceiling.
@@ -177,7 +177,7 @@ public sealed class InferenceLane : IAsyncDisposable
                         var start = System.Diagnostics.Stopwatch.GetTimestamp();
                         var observation = processor.Infer(frame);
                         latest = new(observation, frame.Time,
-                            System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                            System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds,frame.Width,frame.Height);
                     }
                 }
             }
