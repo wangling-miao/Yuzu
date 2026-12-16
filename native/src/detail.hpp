@@ -66,9 +66,29 @@ inline bool mouth_input(const Frame& f,const Square& roi,float* data) {
         }
     }
     variance/=(3*plane);
-    // Flat, severely underexposed or overexposed patches are unobservable.
-    if(luma<18 || luma>236 || variance<24) return false;
-    const float inv=1.f/std::sqrt(float(variance)+196.f);
+    // In a dim patch, distinguish coherent low-frequency structure from
+    // shot noise before normalizing it. The 8x8 means and diagonal high-pass
+    // are temporary quality measurements, never a cue for tongue presence.
+    if(luma<11 || luma>236 || variance<24) return false;
+    if(luma<31) {
+        std::array<float,64> coarse{};
+        auto light=[&](int i) { return .299f*data[i]+.587f*data[plane+i]+.114f*data[plane*2+i]; };
+        float residual=0;
+        for(int y=0;y<tongue_side;++y) for(int x=0;x<tongue_side;++x) {
+            int i=y*tongue_side+x;
+            float value=light(i);
+            coarse[(y/8)*8+x/8]+=value/64;
+            if(x && y) {
+                float noise=.5f*(value+light(i-tongue_side-1)-light(i-1)-light(i-tongue_side));
+                residual+=noise*noise;
+            }
+        }
+        float structure=0;
+        for(float m:coarse) structure+=m*m;
+        if(structure/64<std::max(10.f,4*residual/(63*63))) return false;
+    }
+    float floor=std::clamp(.63f*luma,7.f,14.f);
+    const float inv=1.f/std::sqrt(float(variance)+floor*floor);
     for(int i=0;i<3*plane;i++) data[i]=std::clamp(data[i]*inv,-3.f,3.f);
     return true;
 }

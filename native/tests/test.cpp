@@ -61,6 +61,17 @@ static void detail_contract() {
     for(size_t i=0;i<data.size();i+=8) data[i+2]=230;
     REQUIRE(mouth_input(frame,Square::fit(frame),normalized.data()));
     REQUIRE(!mouth_input(frame,Square{9,9,88},normalized.data()));
+    // Same mean and similar contrast. A dim spatial structure may go to
+    // the model, whereas a high-frequency pattern should not be amplified.
+    for(int y=0;y<96;y++) for(int x=0;x<96;x++)
+        for(int c=0;c<3;c++) data[(y*96+x)*4+c]=x<48?7:23;
+    REQUIRE(mouth_input(frame,Square::fit(frame),normalized.data()));
+    for(int y=0;y<96;y++) for(int x=0;x<96;x++)
+        for(int c=0;c<3;c++) data[(y*96+x)*4+c]=(x/2+y/2)%2?0:30;
+    REQUIRE(!mouth_input(frame,Square::fit(frame),normalized.data()));
+    for(int y=0;y<96;y++) for(int x=0;x<96;x++)
+        for(int c=0;c<3;c++) data[(y*96+x)*4+c]=x<48?1:16;
+    REQUIRE(!mouth_input(frame,Square::fit(frame),normalized.data()));
     float im[63]{},world[63]{};
     for(int i=1;i<21;i++) {
         im[i*3]=112; im[i*3+1]=100;
