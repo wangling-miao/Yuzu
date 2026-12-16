@@ -1,4 +1,5 @@
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using System.Windows.Media.Media3D;
 
 namespace Yuzu;
@@ -164,6 +165,46 @@ internal sealed class AvatarCheck
         return new(bitmap,data,count,white,color);
     }
 
+    // Keep the WPF synchronous 3D channel away from the live window
+    // compositor, the selector event and unrelated UI snapshots. Only frozen
+    // bitmaps and numeric statistics leave this single, serial render thread.
+    sealed class PreviewWorker : IDisposable
+    {
+        readonly TaskCompletionSource<Dispatcher> ready=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public PreviewWorker()
+        {
+            var thread=new Thread(()=>
+            {
+                try
+                {
+                    ready.TrySetResult(Dispatcher.CurrentDispatcher);
+                    Dispatcher.Run();
+                }
+                catch(Exception e) { ready.TrySetException(e); }
+            }) { IsBackground=true, Name="Yuzu · 角色预览" };
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+        }
+        public async Task<(Frame,Frame)> Draw(AvatarCheck reference,AvatarCheck other,Rig rig,CancellationToken token)
+        {
+            var queue=await ready.Task;
+            token.ThrowIfCancellationRequested();
+            return await queue.InvokeAsync(()=>
+            {
+                token.ThrowIfCancellationRequested();
+                var a=reference.Render(rig);
+                token.ThrowIfCancellationRequested();
+                var b=other.Render(rig);
+                return (a,b);
+            },DispatcherPriority.Normal,token);
+        }
+        public void Dispose()
+        {
+            _=ready.Task.ContinueWith(t=>t.Result.BeginInvokeShutdown(DispatcherPriority.Send),
+                CancellationToken.None,TaskContinuationOptions.OnlyOnRanToCompletion,TaskScheduler.Default);
+        }
+    }
+
     internal static (Window Dialog,ComboBox Choice) Compare(string path,
         Action<int,Frame,Frame>? inspect=null)
     {
@@ -178,9 +219,12 @@ internal sealed class AvatarCheck
         compare.ColumnDefinitions.Add(new()); compare.ColumnDefinitions.Add(new());
         var grid=new Grid();
         grid.ColumnDefinitions.Add(new()); grid.ColumnDefinitions.Add(new());
-        var reference=mint.Render(Rig.Neutral);
-        var rest=selected.Render(Rig.Neutral);
-        var cache=new Dictionary<int,(Frame,Frame)> { [0]=(reference,rest) };
+        var cache=new Dictionary<int,(Frame,Frame)>();
+        PreviewWorker? worker=null;
+        CancellationTokenSource? request=null;
+        bool closed=false;
+        var status=new TextBlock { VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(14,5,0,0),
+            TextWrapping=TextWrapping.Wrap };
         var recent=new Queue<int>();
         var options=new ComboBox { ItemsSource=new[] {
                 "自然睁眼","角色左眼闭合","角色右眼闭合","双眼闭合","抬起角色左手","低头并闭眼","手掌移到脸前","手掌托住下巴",
@@ -195,8 +239,11 @@ internal sealed class AvatarCheck
             compare.Children.Add(images[i]); grid.Children.Add(labels[i]);
             labels[i].TextWrapping=TextWrapping.Wrap;
         }
-        void Paint()
+        async void Paint()
         {
+            if(closed || !card.IsLoaded) return;
+            request?.Cancel();
+            using var current=request=new CancellationTokenSource();
             var rig=options.SelectedIndex switch {
                 1=>Rig.Neutral with { RightEye=1 },
                 2=>Rig.Neutral with { LeftEye=1 },
@@ -218,27 +265,55 @@ internal sealed class AvatarCheck
                 _=>Rig.Neutral
             };
             int pose=options.SelectedIndex;
-            if(pose<0) return;
-            if(!cache.TryGetValue(pose,out var frames))
+            try
             {
-                cache[pose]=frames=(mint.Render(rig),selected.Render(rig));
-                recent.Enqueue(pose);
-                if(recent.Count>7) cache.Remove(recent.Dequeue());
+                if(pose<0) return;
+                if(!cache.TryGetValue(pose,out var frames))
+                {
+                    status.Text="正在生成预览…";
+                    frames=await (worker??=new()).Draw(mint,selected,rig,current.Token);
+                    if(closed || current.IsCancellationRequested || request!=current) return;
+                    cache[pose]=frames;
+                    recent.Enqueue(pose);
+                    if(recent.Count>8) cache.Remove(recent.Dequeue());
+                }
+                var (test,sample)=frames;
+                images[0].Source=test.Bitmap; images[1].Source=sample.Bitmap;
+                labels[0].Text=$"Mint\n{test.Summary}";
+                labels[1].Text=$"{Path.GetFileName(path)}\n{sample.Summary}";
+                status.Text="";
+                inspect?.Invoke(pose,test,sample);
             }
-            var (test,sample)=frames;
-            inspect?.Invoke(pose,test,sample);
-            images[0].Source=test.Bitmap; images[1].Source=sample.Bitmap;
-            labels[0].Text=$"Mint\n{test.Summary}";
-            labels[1].Text=$"{Path.GetFileName(path)}\n{sample.Summary}";
+            catch(OperationCanceledException) when(closed || current.IsCancellationRequested) { }
+            catch(Exception e)
+            {
+                if(!closed && request==current)
+                {
+                    images[0].Source=images[1].Source=null;
+                    labels[0].Text=labels[1].Text="";
+                    status.Text=Runtime.AvatarIssue(e);
+                }
+            }
+            finally { if(request==current) request=null; }
         }
         options.SelectionChanged+=(_,_)=>Paint();
         root.Children.Add(new TextBlock { Text="对比角色",FontSize=23,FontWeight=FontWeights.SemiBold });
         root.Children.Add(new TextBlock { Text="选择动作，对比两个角色的表现。舌头和手指动作需要角色有相应的表情和骨骼。",TextWrapping=TextWrapping.Wrap });
-        root.Children.Add(options); root.Children.Add(compare); root.Children.Add(grid);
+        var navigation=new DockPanel();
+        navigation.Children.Add(options);
+        navigation.Children.Add(status);
+        root.Children.Add(navigation); root.Children.Add(compare); root.Children.Add(grid);
         var scroll=new ScrollViewer { Content=root,VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
         scroll.SetResourceReference(Control.BackgroundProperty,"SolidBackgroundFillColorBaseBrush");
         card.Content=scroll;
-        Paint();
+        card.Loaded+=(_,_)=>Paint();
+        card.Closed+=(_,_)=>
+        {
+            closed=true;
+            request?.Cancel();
+            worker?.Dispose();
+            cache.Clear();
+        };
         return (card,options);
     }
 

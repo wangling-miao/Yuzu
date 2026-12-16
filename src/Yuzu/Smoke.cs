@@ -326,6 +326,7 @@ public partial class App
         File.Copy(Runtime.Bundled("Orbit"),imported);
         AvatarCheck.Frame? mintBase=null,orbitBase=null;
         var compared=new HashSet<int>();
+        int displayed=-1;
         AvatarCheck.Frame? tongueMint=null,tongueOrbit=null,palmMint=null,palmOrbit=null;
         void InspectPose(int index,AvatarCheck.Frame mint,AvatarCheck.Frame orbit)
         {
@@ -353,6 +354,7 @@ public partial class App
                 File.AppendAllText(Path.Combine(output,"smoke.txt"),"FAIL "+note+"\n");
                 depthFailures.Add(note);
             }
+            displayed=index;
         }
         var (compare,action)=AvatarCheck.Compare(imported,InspectPose);
         compare.Show();
@@ -360,11 +362,23 @@ public partial class App
         foreach(int move in Enumerable.Range(0,18))
         {
             action.SelectedIndex=move;
+            await Until(()=>displayed==move,"offline pose "+move);
             await Task.Delay(70);
             Snapshot((FrameworkElement)compare.Content,Path.Combine(output,$"compare-{move}.png"));
         }
+        // Evicted entries must survive a second render. During a rapid
+        // selection burst only the last requested pose should reach the UI.
+        foreach(int index in new[]{0,3,4,5,7,6,2,1})
+        {
+            action.SelectedIndex=index;
+            await Until(()=>displayed==index,"regenerated comparison "+index);
+        }
         for(int repeat=0;repeat<3;repeat++)
-        foreach(int index in new[]{0,3,4,5,7,6,2,1}) action.SelectedIndex=index;
+        foreach(int index in new[]{14,17,0,3,4,5,7,6,2,1,12}) action.SelectedIndex=index;
+        await Until(()=>displayed==12,"latest comparison selection");
+        await Task.Delay(180);
+        Check(displayed==12,"obsolete preview replaced a new selection");
+        action.SelectedIndex=13;
         compare.Close();
         Check(runtime.Session==null && opens==0,"offline comparison must leave the camera closed");
         Check(compared.Count==18,"missing offline character poses");
