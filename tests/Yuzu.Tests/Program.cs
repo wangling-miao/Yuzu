@@ -413,6 +413,12 @@ if (args is ["--blender",var glb])
     Integration.Blender(glb);
     return;
 }
+if(args is ["--check-winml",var winmlPackage])
+{
+    WindowsMlPackage.VerifyArchive(winmlPackage);
+    Console.WriteLine("PASS Windows ML NuGet archive, three x64 runtimes and both notices; no DLL was loaded");
+    return;
+}
 if(args is ["--devices"])
 {
     await DeviceTests.Run();

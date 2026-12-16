@@ -65,9 +65,37 @@ internal static class DeviceTests
         Console.WriteLine("PASS simulated selection, independently mixed hand details, missing devices and strict manual choices");
     }
 
+    static async Task AmdChecks()
+    {
+        Check(AmdHardware.Identify(@"PCI\VEN_1022&DEV_1502&SUBSYS_00000000&REV_00")=="Phoenix / Hawk Point" &&
+            AmdHardware.Identify(@"PCI\VEN_1022&DEV_17F0&REV_20")=="Krackan Point" &&
+            AmdHardware.Identify(@"PCI\VEN_1022&DEV_17F0&REV_10")=="Strix","documented hardware IDs");
+        Check(AmdHardware.Identify(@"PCI\VEN_1002&DEV_17F0&REV_10")=="" &&
+            AmdHardware.Identify(@"PCI\VEN_1022&DEV_17F0&REV_AA")=="" &&
+            AmdHardware.Identify("Ryzen AI PC NPU")=="","no brand, GPU or unknown revision shortcut");
+        var valid=new AmdHardware("Strix",new Version(32,0,203,280),true,26100);
+        Check(valid.Eligible && !(valid with { Driver=new Version(32,0,203,279) }).Eligible &&
+            !(valid with { Started=false }).Eligible && !(valid with { Driver=null }).Eligible &&
+            !(valid with { WindowsBuild=22631 }).Eligible,"AMD driver, state and OS boundaries");
+        const string ep="VitisAIExecutionProvider";
+        Check(WindowsMl.EligibleProvider(ep,1,0,false) && WindowsMl.EligibleProvider(ep,1,1,false) &&
+            !WindowsMl.EligibleProvider(ep,1,2,false) && WindowsMl.EligibleProvider(ep,1,2,true) &&
+            !WindowsMl.EligibleProvider(ep,2,0,true) && !WindowsMl.EligibleProvider(ep,0,0,true) &&
+            !WindowsMl.EligibleProvider("DmlExecutionProvider",1,0,true) &&
+            !WindowsMl.EligibleProvider("CPUExecutionProvider",1,0,true),"certified EP and consent gating");
+        var noProvider=new AmdStatus(valid,"runtime missing");
+        Check(!noProvider.Available && !noProvider.Combine("OpenVINO\nCPU").Amd,"hardware present is not usable");
+        string missing=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+        using var host=new WindowsMl(missing);
+        var observed=await host.ProbeAsync();
+        Check(!observed.Available && !Directory.Exists(missing),"offline enumeration must not install");
+        Console.WriteLine("PASS driver and catalog policy fixtures, installed-only probe without a runtime, no hardware claim");
+    }
+
     public static async Task Run()
     {
         Selection();
+        await AmdChecks();
         var camera=new FakeCamera();
         var prefs=new Preferences { Mode=TrackingMode.Wrist, TrackTongue=false, TrackFingers=false,
             Face=Backend.CPU,Pose=Backend.CPU,Hand=Backend.CPU,Complete=true,CameraId="demo" };
