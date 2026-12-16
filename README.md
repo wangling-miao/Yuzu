@@ -6,8 +6,6 @@ Yuzu 是一款 Windows 3D 桌宠。对着普通摄像头转头、眨眼、说话
 
 [下载 Windows x64 版](https://github.com/wangling-miao/Yuzu/releases/latest) · [使用指南](docs/START.md) · [角色制作与导入](docs/AVATAR.md)
 
-> **开发分支**　这里介绍正在验证的 0.5.0。上方下载链接仍指向已发布的 0.4.2。逐指、翻掌、舌部、分组切换设备和模型选择需使用开发版。
-
 ## 能做什么
 
 - **表情和说话口型**　左右眼可单独眨动，嘴型会随嘴唇开合、拉宽、噘起和微笑连续变化。
