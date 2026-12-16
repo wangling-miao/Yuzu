@@ -1,0 +1,276 @@
+using System.Diagnostics;
+using System.Windows.Threading;
+using Forms=System.Windows.Forms;
+using Drawing=System.Drawing;
+
+namespace Yuzu;
+
+public partial class App : Application
+{
+    readonly DispatcherTimer render=new(DispatcherPriority.Render) {Interval=TimeSpan.FromMilliseconds(33)};
+    readonly CancellationTokenSource exit=new();
+    readonly Forms.ContextMenuStrip menu=new();
+    readonly Forms.ToolStripMenuItem status=new("摄像头未启动") { Enabled=false };
+    readonly Forms.ToolStripMenuItem capture=new("启动摄像头");
+    readonly Forms.ToolStripMenuItem pass=new("鼠标穿透");
+    readonly Forms.ToolStripMenuItem pin=new("保持置顶");
+    readonly Forms.ToolStripMenuItem leave=new("退出 Yuzu");
+    Forms.NotifyIcon? tray;
+    Drawing.Icon? icon;
+    Runtime runtime=null!;
+    Setup? wizard;
+    Pet? pet;
+    bool exiting,switching,testing;
+    string? reports;
+    string? testData;
+    bool trayRemoved;
+    long lastMenu;
+
+    protected override async void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        try
+        {
+            testing=e.Args is ["--self-test",_,_];
+            if (testing)
+            {
+                reports=Path.GetFullPath(e.Args[1]);
+                Directory.CreateDirectory(reports);
+                testData=Directory.CreateTempSubdirectory("Yuzu-smoke-").FullName;
+            }
+            runtime=new Runtime(testData);
+            BuildMenu();
+            render.Tick+=OnTick;
+            if (testing)
+            {
+                await RunSmokeAsync(reports!,Path.GetFullPath(e.Args[2]));
+                return;
+            }
+            if (e.Args.Contains("--demo")) await ShowPetAsync(false);
+            else if (runtime.Prefs.Usable)
+            {
+                await ShowPetAsync(false);
+                if (runtime.Prefs.StartTracking) await ToggleAsync();
+            }
+            else await ConfigureAsync();
+        }
+        catch(Exception ex)
+        {
+            if (testing && reports!=null) File.WriteAllText(Path.Combine(reports,"failure.txt"),ex.ToString());
+            else MessageBox.Show(Runtime.Friendly(ex),"Yuzu · 无法启动",MessageBoxButton.OK,MessageBoxImage.Error);
+            await QuitAsync(1);
+        }
+    }
+    void BuildMenu()
+    {
+        menu.Items.Add(status);
+        menu.Items.Add(capture);
+        capture.Click+=async (_,_)=>await ToggleAsync();
+        menu.Items.Add("重新运行设置向导…",null,async (_,_)=>await ConfigureAsync());
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("导入本地角色…",null,(_,_)=>Import());
+        var examples=new Forms.ToolStripMenuItem("示例角色");
+        foreach(string name in new[]{"Mint","Orbit"})
+            examples.DropDownItems.Add(name,null,(_,_)=>ChangeModel(Runtime.Bundled(name)));
+        menu.Items.Add(examples);
+        menu.Items.Add(pin);
+        pin.Click+=(_,_)=>{ if(pet==null)return; pet.Topmost=!pet.Topmost; SaveWindow(); };
+        menu.Items.Add(pass);
+        pass.Click+=(_,_)=>SetPass(pet?.ClickThrough!=true);
+        menu.Items.Add("找回桌宠 · 解除穿透",null,(_,_)=>Restore());
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add(leave);
+        leave.Click+=async (_,_)=>await QuitAsync();
+        menu.Opening+=(_,_)=>UpdateMenu();
+        icon=Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)??Drawing.SystemIcons.Application;
+        tray=new Forms.NotifyIcon { Icon=icon,Text="Yuzu · 桌宠",ContextMenuStrip=menu,Visible=true };
+        tray.DoubleClick+=(_,_)=>Restore();
+        UpdateMenu();
+    }
+    void UpdateMenu()
+    {
+        var s=runtime.Session;
+        bool active=pet?.IsVisible==true && !switching && !exiting;
+        status.Text=s==null?"摄像头未启动":s.BothReady?
+            $"面部 {s.FaceState.Actual}   ·   上半身 {s.PoseState.Actual}":"正在设置或设备不可用";
+        capture.Text=s!=null?"暂停并释放摄像头":"启动摄像头";
+        capture.Enabled=pin.Enabled=pass.Enabled=active;
+        pin.Checked=pet?.Topmost==true;
+        pass.Checked=pet?.ClickThrough==true;
+        if(tray!=null) tray.Text=("Yuzu · "+status.Text)[..Math.Min(63,7+status.Text.Length)];
+    }
+    void Notify(string message)
+    {
+        if(testing || exiting) return;
+        tray?.ShowBalloonTip(4000,"Yuzu",message,Forms.ToolTipIcon.Info);
+    }
+    void SetPass(bool enabled)
+    {
+        if(pet?.IsVisible!=true) return;
+        try
+        {
+            pet.SetPassthrough(enabled);
+            if(enabled) Notify("已开启穿透。双击托盘图标即可解除。");
+        }
+        catch(Exception e) { Notify(Runtime.Friendly(e)); }
+        UpdateMenu();
+    }
+    void Restore()
+    {
+        if(wizard!=null) { wizard.WindowState=WindowState.Normal;wizard.Activate();return; }
+        if(pet==null) return;
+        SetPass(false); pet.Dock(); pet.Show();
+    }
+    void SaveWindow()
+    {
+        if(pet==null) return;
+        var prefs=runtime.Prefs with { Size=pet.Zoom,Left=pet.Left,Top=pet.Top,Topmost=pet.Topmost };
+        Remember(prefs);
+    }
+    void Remember(Preferences p)
+    {
+        runtime.Prefs=p;
+        if(!p.Usable) return;
+        try { runtime.Save(p); } catch(Exception ex) { Notify("未能保存设置。"+ex.Message); }
+    }
+    void Import()
+    {
+        if(wizard!=null) { Restore(); return; }
+        var open=new Microsoft.Win32.OpenFileDialog {Title="选择本地角色",Filter="3D 角色 (*.glb;*.vrm)|*.glb;*.vrm"};
+        if(open.ShowDialog()==true) ChangeModel(open.FileName);
+    }
+    void ChangeModel(string path)
+    {
+        if(pet?.IsVisible!=true) return;
+        try
+        {
+            var avatar=Glb.Load(path);
+            pet.LoadCharacter(avatar);
+            Remember(runtime.Prefs with { AvatarPath=path==Runtime.DefaultModel?"":path });
+        }
+        catch(Exception ex)
+        {
+            if(testing) throw;
+            MessageBox.Show("已保留原角色。"+Runtime.Friendly(ex),"Yuzu · 模型导入失败");
+        }
+    }
+
+    async Task ConfigureAsync()
+    {
+        if (wizard!=null) { Restore(); return; }
+        if (switching || exiting) return;
+        switching=true;
+        try
+        {
+            render.Stop();
+            if (pet!=null) { SetPass(false); pet.Hide(); }
+            await runtime.StopAsync();
+            if(exiting) return;
+            var w=wizard=new Setup(runtime);
+            w.Closed+=async (_,_)=>{
+                wizard=null;
+                if(exiting) return;
+                if(!w.Entered && pet==null) { await QuitAsync();return; }
+                try { await ShowPetAsync(w.Entered && !w.OfflineMode); }
+                catch(Exception error) { ReportFatal(error); }
+            };
+            w.Show();
+        }
+        catch(Exception ex) { ReportFatal(ex); }
+        finally { switching=false;UpdateMenu(); }
+    }
+    void ReportFatal(Exception error)
+    {
+        if(testing && reports!=null) File.WriteAllText(Path.Combine(reports,"failure.txt"),error.ToString());
+        else MessageBox.Show(Runtime.Friendly(error),"Yuzu");
+        _=QuitAsync(1);
+    }
+    async Task ShowPetAsync(bool retainCamera)
+    {
+        if(!retainCamera) await runtime.StopAsync();
+        if(exiting) return;
+        var prefs=runtime.Prefs;
+        if(pet==null)
+        {
+            pet=new Pet(prefs);
+            pet.Menu=()=>menu.Show(Forms.Cursor.Position);
+            pet.Settings=async ()=>await ConfigureAsync();
+            pet.RequestExit=async ()=>await QuitAsync();
+            pet.Moved=SaveWindow;
+        }
+        pet.Topmost=prefs.Topmost;
+        try { pet.LoadCharacter(Glb.Load(Runtime.ModelPath(prefs))); }
+        catch(Exception e) when(!string.IsNullOrEmpty(prefs.AvatarPath))
+        {
+            pet.LoadCharacter(Glb.Load(Runtime.DefaultModel));
+            Notify("上次的外部角色加载失败，已显示示例。"+e.Message);
+        }
+        pet.Show();
+        render.Start();
+        UpdateMenu();
+    }
+    async Task ToggleAsync()
+    {
+        if(switching || exiting || wizard!=null) return;
+        if(runtime.Session==null && !runtime.Prefs.Usable) { await ConfigureAsync();return; }
+        switching=true;
+        try
+        {
+            if(runtime.Session!=null) { await runtime.StopAsync(); return; }
+            var prefs=runtime.Prefs;
+            var devices=await runtime.Cameras().WaitAsync(TimeSpan.FromSeconds(8),exit.Token);
+            if(!devices.Any(d=>d.Id==prefs.CameraId))
+                throw new IOException("原摄像头没有连接。请重新连接后重试，或在向导中换设备。");
+            try { await runtime.OpenAsync(prefs.CameraId,false,exit.Token); }
+            catch(Exception e) { throw new InvalidOperationException(CameraErrors.Describe(e),e); }
+            await runtime.TrackAsync(prefs,exit.Token);
+        }
+        catch(Exception ex)
+        {
+            try { await runtime.StopAsync(); } catch { }
+            if(!exiting && !testing) MessageBox.Show(Runtime.Friendly(ex),"Yuzu · 启动失败");
+        }
+        finally { switching=false;UpdateMenu(); }
+    }
+    async void OnTick(object? sender,EventArgs e)
+    {
+        if(pet==null || exiting) return;
+        long now=Environment.TickCount64;
+        var s=runtime.Session;
+        pet.Frame(runtime.Pose(now,runtime.Prefs),now*.001,s==null);
+        if(now-lastMenu<600 || switching) return;
+        lastMenu=now;
+        UpdateMenu();
+        string? error=s?.Problem(now)??s?.FaceState.Error??s?.PoseState.Error;
+        if(error==null) return;
+        switching=true;
+        try { await runtime.StopAsync(); }
+        catch(Exception ex) { error+=" "+ex.Message; }
+        finally { switching=false; }
+        Notify(error+" 已暂停。可在托盘重新启动或运行向导。");
+    }
+    async Task QuitAsync(int code=0)
+    {
+        if(exiting) return;
+        exiting=true;
+        exit.Cancel();
+        render.Stop();
+        wizard?.Close();
+        try { if(runtime!=null) await runtime.StopAsync().WaitAsync(TimeSpan.FromSeconds(6)); }
+        catch(Exception e)
+        {
+            if(testing && reports!=null) File.WriteAllText(Path.Combine(reports,"shutdown-error.txt"),e.ToString());
+            code=1;
+        }
+        if(pet!=null) {pet.ClosingForExit=true;pet.Close();}
+        if(tray!=null) {tray.Visible=false;tray.Dispose();trayRemoved=true;}
+        icon?.Dispose(); menu.Dispose(); runtime?.Dispose();
+        if(testing && testData!=null)
+        {
+            if(!trayRemoved) code=1;
+            try { Directory.Delete(testData,true); } catch { code=1; }
+            if(code==0 && reports!=null) File.AppendAllText(Path.Combine(reports,"smoke.txt"),"PASS tray quit, release and cleanup\n");
+        }
+        Shutdown(code);
+    }
+}

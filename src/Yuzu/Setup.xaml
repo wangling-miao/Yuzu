@@ -1,0 +1,152 @@
+<Window x:Class="Yuzu.Setup"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:Yuzu"
+    Title="Yuzu   ·   桌宠设置" WindowStartupLocation="CenterScreen"
+    Width="888" Height="644" MinWidth="760" MinHeight="520"
+    FontFamily="Segoe UI Variable Text, Microsoft YaHei UI" FontSize="14"
+    UseLayoutRounding="True" SnapsToDevicePixels="True">
+  <Grid Margin="30,22,30,22">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <DockPanel>
+      <Border Width="33" Height="33" CornerRadius="10" Background="{StaticResource Brand}">
+        <Path Data="M 6,17 Q 7,6 17,9 Q 26,7 28,15 Q 30,25 18,28 Q 7,26 6,17 Z M 17,8 Q 18,1 26,4 Q 23,9 17,8 Z"
+              Fill="#FECE60" Stretch="None"/>
+      </Border>
+      <TextBlock Margin="10,0,16,1" VerticalAlignment="Center" FontSize="22" FontWeight="SemiBold" Text="Yuzu"/>
+      <TextBlock x:Name="Counter" DockPanel.Dock="Right" VerticalAlignment="Center" Opacity=".7"/>
+      <TextBlock VerticalAlignment="Center" Text="桌宠设置" Opacity=".78"/>
+    </DockPanel>
+    <ProgressBar Grid.Row="1" x:Name="Steps" Height="4" Maximum="5" Margin="0,18,0,20" Foreground="{StaticResource Brand}"/>
+    <Grid Grid.Row="2">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="0.9*"/><ColumnDefinition Width="32"/><ColumnDefinition Width="1.24*"/></Grid.ColumnDefinitions>
+      <Border CornerRadius="18" ClipToBounds="True" Padding="12,14,12,0">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0,0" EndPoint=".85,1">
+            <GradientStop Color="#123441"/><GradientStop Offset="1" Color="#286961"/>
+          </LinearGradientBrush>
+        </Border.Background>
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <DockPanel Margin="7,2,7,2">
+            <Ellipse Width="8" Height="8" VerticalAlignment="Center" Fill="#97F2CB"/>
+            <TextBlock x:Name="StageCaption" Foreground="#DDFFF2" FontWeight="SemiBold" Margin="8,0,0,0" Text="本地角色"/>
+          </DockPanel>
+          <Grid Grid.Row="1" Margin="0,8,0,0">
+            <Ellipse Fill="#12FFFFFF" Stretch="Uniform" Margin="19"/>
+            <Path Fill="#AAFFE3A1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,22,12,0"
+                  Data="M 9,0 Q 10,8 18,9 Q 10,10 9,18 Q 8,10 0,9 Q 8,8 9,0 Z"/>
+            <Path Fill="#A5B8FFE8" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,60"
+                  Data="M 6,0 Q 7,5 12,6 Q 7,7 6,12 Q 5,7 0,6 Q 5,5 6,0 Z"/>
+            <local:Scene x:Name="Stage"/>
+          </Grid>
+          <Border x:Name="PreviewPanel" Grid.Row="2" Background="#10232C" CornerRadius="10" Padding="5"
+                  Margin="0,0,0,12" Visibility="Collapsed">
+            <Grid>
+              <Image x:Name="Preview" Stretch="Uniform" RenderTransformOrigin=".5,.5" Height="137">
+                <Image.RenderTransform><ScaleTransform x:Name="Flip" ScaleX="-1"/></Image.RenderTransform>
+              </Image>
+              <Border Background="#CC162533" CornerRadius="5" HorizontalAlignment="Left" VerticalAlignment="Bottom" Padding="6,2">
+                <TextBlock Text="摄像头预览" FontSize="11" Foreground="White"/>
+              </Border>
+            </Grid>
+          </Border>
+        </Grid>
+      </Border>
+      <ScrollViewer x:Name="Scroller" Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="0,6,12,8">
+          <TextBlock x:Name="Heading" FontSize="26" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,9"/>
+          <StackPanel x:Name="Welcome">
+            <TextBlock Style="{StaticResource Copy}" Text="让一个 3D 角色住在桌面。普通摄像头就能带动转头、眨眼、嘴型、肩膀和手臂。"/>
+            <TextBlock Style="{StaticResource LabelText}" Text="画面留在这台电脑"/>
+            <TextBlock Style="{StaticResource Copy}" Text="下一步才会尝试打开摄像头。程序不录制、不上传画面，也不使用麦克风。停止跟踪或退出即释放摄像头。"/>
+            <TextBlock Style="{StaticResource LabelText}" Text="你来决定何时联网"/>
+            <TextBlock Style="{StaticResource Copy}" Text="运行库和面部模型随程序提供。上半身模型需要你确认后下载，也可从本地导入。安装完成后可离线使用。"/>
+            <TextBlock Style="{StaticResource LabelText}" Text="选择角色"/>
+            <WrapPanel>
+              <ComboBox x:Name="CharacterBox" Width="186" Margin="0,4,8,4" SelectionChanged="CharacterChanged" AutomationProperties.Name="角色"/>
+              <Button Click="ImportAvatar" Margin="0,4" Padding="12,6" Content="导入 GLB / VRM…"/>
+            </WrapPanel>
+            <TextBlock x:Name="CharacterDetail" Style="{StaticResource Copy}" FontSize="12" Margin="0,6,0,0"/>
+          </StackPanel>
+          <StackPanel x:Name="Devices" Visibility="Collapsed">
+            <TextBlock Style="{StaticResource Copy}" Text="只有读到真实画面，摄像头检查才会通过。请在光线均匀的地方使用。"/>
+            <TextBlock Style="{StaticResource LabelText}" Text="摄像头"/>
+            <DockPanel Margin="0,3,0,6">
+              <Button x:Name="Refresh" DockPanel.Dock="Right" Click="RefreshCameras" Content="重新检测" Margin="8,0,0,0" Padding="9,5"/>
+              <ComboBox x:Name="CameraBox" SelectionChanged="CameraChanged" AutomationProperties.Name="视频输入"/>
+            </DockPanel>
+            <TextBlock x:Name="CameraResult" Style="{StaticResource Copy}"/>
+            <CheckBox x:Name="PreviewMirror" Content="仅镜像摄像头预览" Click="MirrorChanged" Margin="0,4,0,4"/>
+            <TextBlock Style="{StaticResource LabelText}" Text="系统与推理设备"/>
+            <TextBlock x:Name="PlatformInfo" Style="{StaticResource Copy}" FontSize="13"/>
+            <TextBlock x:Name="RuntimeInfo" Style="{StaticResource Copy}" FontSize="13"/>
+            <TextBlock x:Name="DriverHint" Style="{StaticResource Copy}" FontSize="13" Margin="0,5"/>
+            <WrapPanel>
+              <Button Click="PrivacySettings" Content="相机隐私设置" Padding="10,5" Margin="0,4,7,4"/>
+              <Button Click="Drivers" Content="Intel 驱动说明 ↗" Padding="10,5" Margin="0,4"/>
+            </WrapPanel>
+          </StackPanel>
+          <StackPanel x:Name="Install" Visibility="Collapsed">
+            <TextBlock x:Name="FacePackage" Style="{StaticResource Copy}"/>
+            <TextBlock x:Name="PosePackage" Style="{StaticResource Copy}"/>
+            <TextBlock Style="{StaticResource Copy}" x:Name="Source" FontSize="12" Opacity=".7" Margin="0,6"/>
+            <TextBlock Style="{StaticResource Copy}" FontSize="13">
+              <Run Text="YOLO11n-Pose 由 Ultralytics 提供。"/><Hyperlink Click="License">查看许可</Hyperlink>
+              <Run Text="。闭源分发或商业部署前，请核对 AGPL-3.0 义务或另行取得企业授权。"/>
+            </TextBlock>
+            <CheckBox x:Name="Accept" Margin="0,6,0,4" Click="ConsentChanged">
+              <TextBlock TextWrapping="Wrap" Text="我已了解许可，确认在本机使用此模型"/>
+            </CheckBox>
+            <WrapPanel>
+              <Button x:Name="Fetch" Click="Download" Content="下载缺失模型" Padding="11,6" Margin="0,2,8,4"/>
+              <Button x:Name="Offline" Click="OfflineImport" Content="导入官方文件…" Padding="11,6" Margin="0,2,0,4"/>
+            </WrapPanel>
+            <ProgressBar x:Name="DownloadBar" Maximum="1" Height="5" Visibility="Collapsed" Margin="0,8,0,3"/>
+            <TextBlock Style="{StaticResource LabelText}" Text="推理设备和帧率上限"/>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="76"/><ColumnDefinition/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+              <TextBlock Text="面部" VerticalAlignment="Center"/>
+              <ComboBox x:Name="FaceDevice" Grid.Column="1" Margin="0,3,8,3" AutomationProperties.Name="面部设备"/>
+              <ComboBox x:Name="FaceRate" Grid.Column="2" Margin="0,3" AutomationProperties.Name="面部帧率"/>
+              <TextBlock Grid.Row="1" Text="上半身" VerticalAlignment="Center"/>
+              <ComboBox x:Name="BodyDevice" Grid.Row="1" Grid.Column="1" Margin="0,3,8,3" AutomationProperties.Name="上半身设备"/>
+              <ComboBox x:Name="BodyRate" Grid.Row="1" Grid.Column="2" Margin="0,3" AutomationProperties.Name="上半身帧率"/>
+            </Grid>
+            <TextBlock x:Name="BackendInfo" Style="{StaticResource Copy}" FontSize="12" Margin="0,6,0,0"/>
+          </StackPanel>
+          <StackPanel x:Name="Calibrate" Visibility="Collapsed">
+            <TextBlock Style="{StaticResource Copy}" Text="请正视镜头，睁眼、闭嘴、放松双肩，双臂自然下垂。尽量让两个手肘都在画面里。"/>
+            <TextBlock Style="{StaticResource LabelText}" Text="左右方向"/>
+            <CheckBox x:Name="MotionMirror" Content="镜像角色动作" Click="MirrorChanged"/>
+            <TextBlock Style="{StaticResource Copy}" Text="关闭时，你的左手带动角色自身的左手。打开时，角色像镜子一样跟随。预览镜像与这项设置互不影响。"/>
+            <TextBlock Style="{StaticResource LabelText}" Text="实时状态"/>
+            <TextBlock x:Name="Tracking" Style="{StaticResource Copy}"/>
+            <ProgressBar x:Name="Samples" Height="6" Maximum="10" Margin="0,18,0,9"/>
+            <TextBlock x:Name="CalibrationInfo" Style="{StaticResource Copy}"/>
+          </StackPanel>
+          <StackPanel x:Name="Finish" Visibility="Collapsed">
+            <TextBlock Style="{StaticResource Copy}" Text="试着转头、眨眼、张嘴，再抬起一只手。请确认左侧角色与你的动作一致。"/>
+            <TextBlock x:Name="FinalState" Style="{StaticResource Copy}" Margin="0,10,0,8"/>
+            <CheckBox x:Name="AutoStart" Margin="0,4" Content="以后打开程序时自动启动这台摄像头"/>
+            <CheckBox x:Name="StayOnTop" Margin="0,4" Content="桌宠保持在最前面"/>
+            <TextBlock Style="{StaticResource LabelText}" Text="进入桌面后"/>
+            <TextBlock Style="{StaticResource Copy}" Text="拖动角色移动，滚轮缩放，右键打开菜单。双击托盘图标即可解除鼠标穿透并找回角色。托盘菜单还能换角色、暂停摄像头、重跑向导或退出。"/>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+    <Border Grid.Row="3" x:Name="Feedback" Margin="0,12,0,0" Background="#14C47C30" CornerRadius="8" Padding="12,8" Visibility="Collapsed">
+      <ScrollViewer MaxHeight="72" VerticalScrollBarVisibility="Auto"><TextBlock x:Name="Status" TextWrapping="Wrap" FontSize="13"/></ScrollViewer>
+    </Border>
+    <DockPanel Grid.Row="4" Margin="0,19,0,0">
+      <Button x:Name="Next" DockPanel.Dock="Right" Style="{StaticResource ActionButton}" Click="GoNext" IsDefault="True"/>
+      <Button x:Name="Previous" DockPanel.Dock="Right" Click="Back" Content="上一步" Margin="0,0,10,0" Padding="15,7"/>
+      <Button x:Name="TryDemo" Click="Demo" Padding="13,7" HorizontalAlignment="Left" Content="仅体验角色 · 不使用摄像头"/>
+    </DockPanel>
+  </Grid>
+</Window>

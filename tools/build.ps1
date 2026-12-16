@@ -1,0 +1,115 @@
+# Run from PowerShell 7 on Windows x64 with VS 2022 C++ tools.
+# Only public dependencies are fetched. No installation or elevation.
+#Requires -Version 7.2
+[CmdletBinding()]
+param([switch]$SkipUiTests)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+Set-StrictMode -Version Latest
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+$oldPath = $env:Path
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+$env:DOTNET_NOLOGO = '1'
+$build = Join-Path $root ('build/windows-' + [guid]::NewGuid().ToString('N').Substring(0,8))
+$stage = Join-Path $build 'Yuzu'
+$test = Join-Path $build 'weights'
+$report = Join-Path $root 'artifacts/checks'
+New-Item -Type Directory -Force -Path $stage,$test,$report | Out-Null
+function Assert-ExitCode {
+    if ($LASTEXITCODE -ne 0) { throw "Native tool exited with $LASTEXITCODE" }
+}
+
+Write-Host '::group::Verify OpenVINO SDK and public model hashes'
+python -m pip download --disable-pip-version-check --no-deps --only-binary=:all: --platform win_amd64 --python-version 3.12 openvino==2026.5.1 -d "$build"
+Assert-ExitCode
+$wheel = (Get-ChildItem $build -Filter 'openvino-*-win_amd64.whl' | Select-Object -First 1).FullName
+if ((Get-FileHash $wheel -Algorithm SHA256).Hash -ne '4820625a8b4e1070738ada559b0007200e6942fd73694102cef897397a1aa969') {
+    throw 'Unexpected OpenVINO wheel, refusing to use it'
+}
+[IO.Compression.ZipFile]::ExtractToDirectory($wheel,"$build/sdk")
+$ov = Join-Path $build 'sdk/openvino'
+python tools/fetch_models.py "$test" --test-pose
+Assert-ExitCode
+python tools/make_examples.py "$stage/Characters"
+Assert-ExitCode
+Write-Host '::endgroup::'
+
+Write-Host '::group::MSVC x64 build and real OpenVINO inference'
+$env:Path = "$ov/libs;$oldPath"
+cmake -S native -B "$build/native" -G 'Visual Studio 17 2022' -A x64 "-DOpenVINO_DIR=$ov/cmake" "-DYUZU_TEST_MODELS=$test"
+Assert-ExitCode
+cmake --build "$build/native" --config Release --parallel 2
+Assert-ExitCode
+ctest --test-dir "$build/native" -C Release -V --output-on-failure
+Assert-ExitCode
+Copy-Item "$build/native/Testing/Temporary/LastTest.log" "$report/native.txt"
+$env:Path = "$build/native/Release;$env:Path"
+dotnet run -c Release --project tests/Yuzu.Tests -- "$test" "$stage/Characters" | Tee-Object "$report/managed.txt"
+Assert-ExitCode
+$env:Path = $oldPath
+Write-Host '::endgroup::'
+
+Write-Host '::group::Publish self-contained WPF and stage runtime dependencies'
+dotnet publish src/Yuzu -r win-x64 -c Release --self-contained true -o "$stage"
+Assert-ExitCode
+Copy-Item "$build/native/Release/yuzu_tracker.dll" $stage
+$needed = @('openvino.dll','openvino_intel_cpu_plugin.dll','openvino_tensorflow_lite_frontend.dll',
+    'openvino_onnx_frontend.dll','openvino_ir_frontend.dll','openvino_intel_npu_plugin.dll',
+    'openvino_intel_npu_compiler.dll','openvino_intel_npu_compiler_loader.dll','openvino_intel_npu_vm_runtime.dll',
+    'tbb12.dll','tbbbind_2_5.dll','tbbmalloc.dll','tbbmalloc_proxy.dll')
+foreach ($dll in $needed) { Copy-Item "$ov/libs/$dll" $stage }
+# App-local release CRT from the build toolchain's redistributable directory.
+$vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+$vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+$crt = Get-Item "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT" | Sort-Object FullName -Descending | Select-Object -First 1
+if (!$crt) { throw 'Visual C++ 2022 x64 release CRT not found' }
+Copy-Item "$($crt.FullName)/*.dll" $stage -Force
+New-Item -Type Directory -Force -Path "$stage/models","$stage/docs" | Out-Null
+Copy-Item "$test/*.tflite" "$stage/models"
+Copy-Item README.md,THIRD_PARTY.md $stage
+Copy-Item 'docs/*.md','docs/*.txt' "$stage/docs"
+$notice = (Get-Item "$build/sdk/openvino-*.dist-info/licenses" | Select-Object -First 1).FullName
+Copy-Item $notice "$stage/docs/OpenVINO" -Recurse
+$nuget = (dotnet nuget locals global-packages --list) -replace '^.*?:\s+', ''
+foreach ($package in 'microsoft.windowsdesktop.app.runtime.win-x64','microsoft.netcore.app.runtime.win-x64','microsoft.windows.sdk.net.ref') {
+    $latest = Get-ChildItem "$nuget/$package" -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($latest) {
+        Get-ChildItem $latest.FullName -File | Where-Object { $_.Name -match '^(LICENSE|THIRD.PARTY|THIRDPARTY)' } |
+        ForEach-Object { Copy-Item $_.FullName "$stage/docs/$package-$($_.Name).txt" }
+    }
+}
+$forbidden = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Extension -in '.pt','.onnx','.task','.avi','.mp4','.jpg','.vrm' }
+if ($forbidden) { throw 'Unexpected weights or private data in package' }
+$examples = @(Get-ChildItem $stage -Recurse -File -Filter '*.glb')
+if ($examples.Count -ne 2 -or ($examples.Name | Sort-Object) -join ',' -ne 'Mint.glb,Orbit.glb') { throw 'Unexpected avatar in package' }
+$manifest = Get-ChildItem $stage -Recurse -File | Sort-Object FullName | ForEach-Object {
+    (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetRelativePath($stage,$_.FullName)
+}
+$manifest | Set-Content -Encoding utf8NoBOM "$stage/SHA256SUMS.txt"
+Copy-Item "$stage/SHA256SUMS.txt" "$report/files.txt"
+Write-Host '::endgroup::'
+
+$archive = Join-Path $build 'Yuzu-win-x64.zip'
+[IO.Compression.ZipFile]::CreateFromDirectory($stage,$archive)
+if (!$SkipUiTests) {
+    Write-Host '::group::Extract into a fresh Unicode path, launch the real executable and check the UI'
+    $unpacked = Join-Path $build '测试 路径'
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive,$unpacked)
+    $info = [Diagnostics.ProcessStartInfo]::new()
+    $info.FileName = Join-Path $unpacked 'Yuzu.exe'
+    $info.WorkingDirectory = $unpacked
+    $info.UseShellExecute = $false
+    foreach ($argument in @('--self-test',$report,$test)) { $info.ArgumentList.Add($argument) }
+    $process = [Diagnostics.Process]::Start($info)
+    if (!$process.WaitForExit(120000)) { $process.Kill($true); throw 'Yuzu UI self-test timed out' }
+    foreach ($log in 'smoke.txt','failure.txt','shutdown-error.txt') {
+        if (Test-Path "$report/$log") { Get-Content "$report/$log" }
+    }
+    if ($process.ExitCode -ne 0 -or !(Test-Path "$report/smoke.txt") -or !(Select-String 'PASS tray quit' "$report/smoke.txt")) {
+        throw "Packaged UI failed, exit code $($process.ExitCode)"
+    }
+    Write-Host '::endgroup::'
+}
+Copy-Item $archive "$root/artifacts/Yuzu-win-x64.zip" -Force
+Get-FileHash $archive -Algorithm SHA256 | Format-List
