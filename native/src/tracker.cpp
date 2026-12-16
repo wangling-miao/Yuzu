@@ -1,4 +1,4 @@
-#include "geometry.hpp"
+#include "detail.hpp"
 #include "landmarks.hpp"
 #include <openvino/openvino.hpp>
 #include <filesystem>
@@ -10,6 +10,8 @@
 
 using namespace yz;
 namespace fs=std::filesystem;
+static_assert(sizeof(yz_hand)==512 && sizeof(yz_tongue)==32);
+static_assert(sizeof(yz_live_sample)==1256 && offsetof(yz_live_sample,first)==232);
 static_assert(sizeof(yz_motion_sample)==200 && offsetof(yz_motion_sample,geometry)==152);
 static_assert(sizeof(yz_result)==120 && offsetof(yz_result,nose)==36);
 static_assert(sizeof(yz_sample)==152 && offsetof(yz_sample,lips)==120);
@@ -70,6 +72,17 @@ struct Network {
                 actual+=name;
             }
             request=model.create_infer_request();
+            // Device discovery alone does not prove that this graph runs.
+            // Exercise every input, including subgraphs skipped on a blank frame.
+            auto tensor=request.get_input_tensor();
+            std::fill_n(tensor.data<float>(),tensor.get_size(),.125f);
+            request.infer();
+            for(size_t j=0;j<outputs.size();++j) {
+                auto t=request.get_output_tensor(j);
+                const float* p=t.data<float>();
+                check(std::all_of(p,p+t.get_size(),[](float x){return std::isfinite(x);}),
+                      "non-finite values during device probe");
+            }
         } catch (const std::exception& ex) {
             throw std::runtime_error(file.filename().u8string()+" ["+device+"]: "+ex.what());
         }
@@ -94,6 +107,12 @@ struct yz_engine {
             label=primary.actual;
             if (mesh.actual!=primary.actual || blend.actual!=primary.actual)
                 label+=" / "+mesh.actual+" / "+blend.actual;
+        } else if(kind==YUZU_TONGUE) {
+            primary.init(core,path,device,{1,3,tongue_side,tongue_side},{{1,16}});
+            label=primary.actual;
+        } else if(kind==YUZU_HAND) {
+            primary.init(core,path,device,{1,224,224,3},{{1,63},{1,1},{1,1},{1,63}});
+            label=primary.actual;
         } else if(kind==YUZU_PALM) {
             primary.init(core,path,device,{1,192,192,3},{{1,2016,18},{1,2016,1}});
             label=primary.actual;
@@ -103,12 +122,37 @@ struct yz_engine {
         }
     }
 
-    void run(const Frame& f,yz_result& o,yz_lips& lips,yz_features& extra) {
+    yz_tongue tongue(const Frame& f,const Square& roi) {
+        if(!mouth_input(f,roi,primary.input())) return {};
+        primary.infer();
+        return tongue_prediction(primary.output(),roi);
+    }
+    yz_hand hand(const Frame& f,const Square& roi) {
+        if(roi.side<36) return {};
+        sample<224,false>(f,roi,primary.input(),0,1.f/255,0);
+        primary.infer();
+        return hand_prediction(primary.output(),primary.output(3),primary.output(1)[0],primary.output(2)[0],roi,f);
+    }
+    void run(const Frame& f,yz_live_sample& live,yz_engine* detail) {
+        auto& o=live.motion.input.tracking;
+        auto& lips=live.motion.input.lips;
+        auto& extra=live.motion.geometry;
         const auto image=Square::fit(f);
+        if(kind==YUZU_TONGUE || kind==YUZU_HAND) {
+            check(f.w==f.h,"expected aligned square crop");
+            if(kind==YUZU_TONGUE) live.tongue=tongue(f,image);
+            else live.first=hand(f,image);
+            return;
+        }
         if (kind==YUZU_PALM) {
             sample<192,false>(f,image,primary.input(),0,1.f/255,0);
             primary.infer();
-            palms(primary.output(0),primary.output(1),f,o,extra);
+            Square rois[2]{};
+            palms(primary.output(0),primary.output(1),f,o,extra,rois);
+            if(detail) {
+                live.first=detail->hand(f,rois[0]);
+                live.second=detail->hand(f,rois[1]);
+            }
             return;
         }
         if (kind==YUZU_POSE) {
@@ -155,6 +199,7 @@ struct yz_engine {
         found.confidence=flag;
         found.present=1;
         o=found;
+        if(detail) live.tongue=detail->tongue(f,mouth_box(landmarks,o,extra.face_width));
     }
 };
 
@@ -177,7 +222,7 @@ int yz_create(uint32_t abi,int kind,const char* device,const char* path,yz_engin
     return guarded(msg,cap,[&]{
         check(abi==YUZU_ABI,"ABI version mismatch");
         check(out && path && *path && device,"missing arguments");
-        check(kind==YUZU_FACE || kind==YUZU_POSE || kind==YUZU_PALM,"invalid pipeline");
+        check(kind==YUZU_FACE || kind==YUZU_POSE || kind==YUZU_PALM || kind==YUZU_TONGUE || kind==YUZU_HAND,"invalid pipeline");
         check(std::strcmp(device,"CPU")==0 || std::strcmp(device,"NPU")==0,"only CPU or NPU is allowed");
         auto engine=std::make_unique<yz_engine>(kind,device,fs::u8path(path));
         write_text(msg,cap,engine->label);
@@ -186,15 +231,29 @@ int yz_create(uint32_t abi,int kind,const char* device,const char* path,yz_engin
 }
 uint32_t yz_sample_bytes() { return sizeof(yz_sample); }
 uint32_t yz_motion_bytes() { return sizeof(yz_motion_sample); }
-int yz_run_motion(yz_engine* handle,const uint8_t* data,uint32_t bytes,int w,int h,int stride,
-                  yz_motion_sample* result,uint32_t size,char* msg,uint32_t cap) {
+uint32_t yz_live_bytes() { return sizeof(yz_live_sample); }
+int yz_run_live(yz_engine* handle,yz_engine* detail,const uint8_t* data,uint32_t bytes,int w,int h,int stride,
+                yz_live_sample* result,uint32_t size,char* msg,uint32_t cap) {
     return guarded(msg,cap,[&]{
-        check(result && size==sizeof(yz_motion_sample),"result layout mismatch");
+        check(result && size==sizeof(yz_live_sample),"live result layout mismatch");
         *result={};
         check(handle && data && w>0 && h>0 && w<=8192 && h<=8192 && stride>=4*w &&
               uint64_t(h-1)*stride+uint64_t(w)*4<=bytes,"invalid BGRA frame");
-        handle->run({data,w,h,stride},result->input.tracking,result->input.lips,result->geometry);
+        check(!detail || (handle->kind==YUZU_FACE && detail->kind==YUZU_TONGUE) ||
+              (handle->kind==YUZU_PALM && detail->kind==YUZU_HAND),"invalid paired pipeline");
+        handle->run({data,w,h,stride},*result,detail);
     });
+}
+int yz_run_motion(yz_engine* handle,const uint8_t* data,uint32_t bytes,int w,int h,int stride,
+                  yz_motion_sample* result,uint32_t size,char* msg,uint32_t cap) {
+    if (!result || size!=sizeof(yz_motion_sample) || (handle && handle->kind>YUZU_PALM)) {
+        write_text(msg,cap,"result layout or pipeline mismatch");
+        return 1;
+    }
+    yz_live_sample live{};
+    int status=yz_run_live(handle,nullptr,data,bytes,w,h,stride,&live,sizeof(live),msg,cap);
+    *result=live.motion;
+    return status;
 }
 int yz_run_with_lips(yz_engine* handle,const uint8_t* data,uint32_t bytes,int w,int h,int stride,
                      yz_sample* result,uint32_t size,char* msg,uint32_t cap) {

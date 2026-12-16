@@ -163,7 +163,7 @@ inline void pose(const float* out,const Frame& frame,yz_result& o) {
 // MediaPipe Palm Detection Lite, 192 px square, 2 x 24^2 + 6 x 12^2
 // fixed anchors. Pick two separated detections. No hand identity is inferred
 // here. The motion extension also reports landmark 2 and pixel scale.
-inline void palms(const float* boxes,const float* logits,const Frame& frame,yz_result& o,yz_features& extra) {
+inline void palms(const float* boxes,const float* logits,const Frame& frame,yz_result& o,yz_features& extra,Square* rois=nullptr) {
     const auto image=Square::fit(frame);
     V3 prior{};
     float priorSize=0;
@@ -193,6 +193,13 @@ inline void palms(const float* boxes,const float* logits,const Frame& frame,yz_r
         }
         if(best.score==0) break;
         (slot ? extra.second : extra.first)={middle,radius};
+        if (rois && middle.score>.4f) {
+            float length=std::hypot(middle.x-best.x,middle.y-best.y);
+            const float c=(best.y-middle.y)/length,s=(middle.x-best.x)/length;
+            // Transform the wrist -> middle MCP axis to screen up, then
+            // shift half a box toward the fingers before enlarging the ROI.
+            rois[slot]={centre.x+.5f*radius*s,centre.y-.5f*radius*c,2.6f*radius,c,s};
+        }
         if(!slot) {
             o.wrist_l=best;
             o.confidence=best.score;

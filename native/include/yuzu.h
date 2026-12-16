@@ -15,7 +15,7 @@ extern "C" {
 #endif
 
 #define YUZU_ABI 1u
-enum { YUZU_FACE = 1, YUZU_POSE = 2, YUZU_PALM = 3 };
+enum { YUZU_FACE = 1, YUZU_POSE = 2, YUZU_PALM = 3, YUZU_TONGUE = 4, YUZU_HAND = 5 };
 typedef struct yz_engine yz_engine;
 
 // Positions in original, unmirrored image pixels. Right = +X, down = +Y.
@@ -45,6 +45,26 @@ typedef struct yz_palm_shape { yz_point middle; float size; } yz_palm_shape;
 typedef struct yz_features { yz_point chin; float face_width; yz_palm_shape first, second; } yz_features;
 typedef struct yz_motion_sample { yz_sample input; yz_features geometry; } yz_motion_sample;
 
+// v1 additive extension. The optional detector consumes the exact same image
+// through the face or palm ROI; old application entry points stay byte-identical.
+// Direction uses the subject's axes. +horizontal = anatomical left (image
+// right); +vertical = up. Extension is projected visibility, not distance.
+// Root/tip are model estimates in original pixels. Zero score = no observation.
+typedef struct yz_tongue {
+    float score, extension, horizontal, vertical, root_x, root_y, tip_x, tip_y;
+} yz_tongue;
+typedef struct yz_xyz { float x, y, z; } yz_xyz;
+typedef struct yz_hand {
+    float score, subject_left;
+    yz_xyz image[21];   // pixels, relative z, negative toward camera
+    yz_xyz world[21];   // estimated metres around palm, aligned to image axes
+} yz_hand;
+typedef struct yz_live_sample {
+    yz_motion_sample motion;
+    yz_tongue tongue;
+    yz_hand first, second;  // same unordered slots as palm detector
+} yz_live_sample;
+
 // Status = 0 for success (including absence); nonzero for error. All text UTF-8.
 // The caller owns all buffers. A handle is single-threaded, including destruction.
 // face path is a directory containing the 3 models; pose path is one ONNX file.
@@ -64,6 +84,13 @@ YUZU_API uint32_t yz_motion_bytes(void);
 YUZU_API int yz_run_motion(yz_engine* handle, const uint8_t* bgra, uint32_t bytes,
                            int width, int height, int stride, yz_motion_sample* result,
                            uint32_t result_bytes, char* message, uint32_t capacity);
+YUZU_API uint32_t yz_live_bytes(void);
+// Optional "detail" must be a distinct, single-threaded handle. Valid pairs
+// are FACE+TONGUE and PALM+HAND. No pointer to caller pixels is retained.
+// A standalone TONGUE/HAND here accepts an already aligned square for tests.
+YUZU_API int yz_run_live(yz_engine* handle, yz_engine* detail, const uint8_t* bgra, uint32_t bytes,
+                         int width, int height, int stride, yz_live_sample* result,
+                         uint32_t result_bytes, char* message, uint32_t capacity);
 YUZU_API void yz_destroy(yz_engine* handle);
 
 #ifdef __cplusplus

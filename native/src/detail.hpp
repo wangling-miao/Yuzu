@@ -1,0 +1,99 @@
+#pragma once
+#include "geometry.hpp"
+
+namespace yz {
+// An unmirrored square in camera coordinates. Estimate roll from the eyes,
+// not the moving lips. A tongue mesh is NOT part of the face detector.
+inline Square mouth_box(const std::array<V3,478>& p,const yz_result& face,float width) {
+    const auto eye=p[263]-p[33],lip=p[291]-p[61],mid=(p[291]+p[61])*.5f;
+    float d=std::hypot(eye.x,eye.y);
+    const float span=std::hypot(lip.x,lip.y);
+    if(!(d>25 && width>55 && span>20 && span>.15f*width && span<.62f*width &&
+         std::isfinite(mid.x+mid.y+d) && std::abs(face.yaw)<=42 && std::abs(face.pitch)<=42)) return {};
+    return {mid.x,mid.y,2.48f*std::clamp(span,width*.29f,width*.43f),eye.x/d,eye.y/d};
+}
+
+constexpr int tongue_side=64;
+inline bool mouth_input(const Frame& f,const Square& roi,float* data) {
+    if(!(roi.side>=42 && std::isfinite(roi.cx+roi.cy+roi.side))) return false;
+    for(float v:{.14f,.86f}) for(float u:{.14f,.86f}) {
+        auto p=roi.pixel(u,v);
+        if(!(p.x>=0 && p.x<f.w && p.y>=0 && p.y<f.h)) return false;
+    }
+    sample<tongue_side,true>(f,roi,data,110,1,0);
+    constexpr int plane=tongue_side*tongue_side;
+    float luma=0;
+    double variance=0;
+    for(int c=0;c<3;c++) {
+        float* ptr=data+c*plane;
+        float sum=0;
+        for(int i=0;i<plane;i++) sum+=ptr[i];
+        float mean=sum/plane;
+        luma+=mean*(c==0?.299f:c==1?.587f:.114f);
+        for(int i=0;i<plane;i++) {
+            ptr[i]-=mean;
+            variance+=ptr[i]*ptr[i];
+        }
+    }
+    variance/=(3*plane);
+    // Flat, severely underexposed or overexposed patches are unobservable.
+    if(luma<18 || luma>236 || variance<24) return false;
+    const float inv=1.f/std::sqrt(float(variance)+196.f);
+    for(int i=0;i<3*plane;i++) data[i]=std::clamp(data[i]*inv,-3.f,3.f);
+    return true;
+}
+
+inline yz_tongue tongue_prediction(const float* v,const Square& roi) {
+    for(int i=0;i<16;++i) if(!std::isfinite(v[i])) return {};
+    float maximum=*std::max_element(v,v+8),sum=0,visible=0;
+    for(int i=0;i<8;i++) {
+        const float p=std::exp(v[i]-maximum);
+        sum+=p;
+        if(i>=2 && i<=6) visible+=p;
+    }
+    // Visibility is a gate, never an amplitude source. Outputs 8..10 are
+    // continuous regression heads; 11..15 are auxiliary geometric estimates.
+    const auto root=roi.pixel(v[11],v[12]),tip=roi.pixel(v[13],v[14]);
+    if(!(v[11]>.14f && v[11]<.86f && v[12]>.14f && v[12]<.86f &&
+        v[13]>.025f && v[13]<.975f && v[14]>.025f && v[14]<.975f &&
+        v[15]>.125f && v[15]<.88f && std::hypot(v[13]-v[11],v[14]-v[12])<=1.25f*v[15])) return {};
+    const float d=std::max(1.f,std::hypot(v[9],v[10]));
+    return {unit(visible/sum),unit(v[8]),v[9]/d,v[10]/d,root.x,root.y,tip.x,tip.y};
+}
+
+// Full model image XY are in the rotated 224px crop, z is relative to wrist.
+// World XYZ are metric estimates in crop axes. Undo only the in-plane
+// rotation for them, without translating or scaling by image size.
+inline yz_hand hand_prediction(const float* im,const float* world,float score,float handedness,
+                               const Square& box,const Frame& frame) {
+    if(!(score>=.52f && score<=1 && handedness>=0 && handedness<=1 && box.side>0)) return {};
+    yz_hand h{};
+    h.score=score;
+    // For the pinned float16/1 raw tensor and unflipped camera pixels a
+    // high score is anatomical right. Paired palm/back and horizontal-flip
+    // checks guard this convention independently of preview mirroring.
+    h.subject_left=1.f-handedness;
+    int inside=0;
+    for(int i=0;i<21;i++) {
+        float x=im[i*3],y=im[i*3+1],z=im[i*3+2];
+        float a=world[i*3],b=world[i*3+1],c=world[i*3+2];
+        if(!(std::isfinite(x+y+z+a+b+c) && x>-32 && x<256 && y>-32 && y<256 &&
+            std::abs(z)<250 && std::abs(a)+std::abs(b)+std::abs(c)<.6f)) return {};
+        auto p=box.pixel(x/224,y/224,z/224);
+        h.image[i]={p.x,p.y,p.z};
+        h.world[i]={a*box.cosine-b*box.sine,a*box.sine+b*box.cosine,c};
+        if(p.x>=0 && p.x<frame.w && p.y>=0 && p.y<frame.h) ++inside;
+    }
+    auto distance=[&](int i,int j) {
+        auto u=h.world[i],v=h.world[j];
+        return std::hypot(u.x-v.x,u.y-v.y,u.z-v.z);
+    };
+    const float wide=distance(5,17),longitudinal=distance(0,9);
+    if(inside<17 || wide<.014f || wide>.145f || longitudinal<.025f || longitudinal>.18f) return {};
+    for(int i=1;i<21;i++) {
+        float length=distance(i,(i%4==1)?0:i-1);
+        if(length<.002f || length>.18f) return {};
+    }
+    return h;
+}
+} // namespace yz

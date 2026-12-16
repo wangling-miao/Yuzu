@@ -1,4 +1,4 @@
-#include "geometry.hpp"
+#include "detail.hpp"
 #include "landmarks.hpp"
 #include <iostream>
 #include <string>
@@ -8,6 +8,53 @@
 using namespace yz;
 #define REQUIRE(x) do { if (!(x)) throw std::runtime_error("failed: " #x); } while(false)
 static bool near(float a, float b) { return std::abs(a-b)<.01f; }
+static void detail_contract() {
+    REQUIRE(yz_live_bytes()==1256 && sizeof(yz_live_sample)==1256);
+    REQUIRE(offsetof(yz_live_sample,tongue)==200 && offsetof(yz_live_sample,second)==744);
+    yz_live_sample sample{};
+    sample.first.score=.8f;
+    char msg[128]{};
+    REQUIRE(yz_run_live(nullptr,nullptr,nullptr,0,2,2,8,&sample,200,msg,sizeof(msg))!=0);
+    REQUIRE(near(sample.first.score,.8f));
+    REQUIRE(yz_run_live(nullptr,nullptr,nullptr,0,2,2,8,&sample,sizeof(sample),msg,sizeof(msg))!=0);
+    REQUIRE(sample.first.score==0 && sample.tongue.score==0);
+    std::array<V3,478> p{};
+    p[33]={100,100,0}; p[263]={200,100,0}; p[61]={127,187,0}; p[291]={173,187,0};
+    yz_result f{};
+    auto crop=mouth_box(p,f,152);
+    REQUIRE(near(crop.cx,150) && near(crop.cy,187) && near(crop.cosine,1));
+    f.yaw=60;
+    REQUIRE(mouth_box(p,f,152).side==0);
+    float v[16]={-4,-4,-4,-4,5,-4,-4,-4,.35f,.50f,.32f,.5f,.5f,.68f,.39f,.37f};
+    auto a=tongue_prediction(v,crop);
+    REQUIRE(a.score>.99f && near(a.extension,.35f) && near(a.horizontal,.5f) && near(a.vertical,.32f));
+    REQUIRE(a.tip_x>a.root_x && a.tip_y<a.root_y);
+    v[8]=.88f;
+    auto b=tongue_prediction(v,crop);
+    REQUIRE(near(b.score,a.score) && b.extension>a.extension);
+    v[8]=std::numeric_limits<float>::quiet_NaN();
+    REQUIRE(!tongue_prediction(v,crop).score);
+    std::vector<uint8_t> data(96*96*4,100);
+    Frame frame{data.data(),96,96,384};
+    std::array<float,64*64*3> normalized{};
+    REQUIRE(!mouth_input(frame,Square::fit(frame),normalized.data()));
+    for(size_t i=0;i<data.size();i+=8) data[i+2]=230;
+    REQUIRE(mouth_input(frame,Square::fit(frame),normalized.data()));
+    REQUIRE(!mouth_input(frame,Square{9,9,88},normalized.data()));
+    float im[63]{},world[63]{};
+    for(int i=1;i<21;i++) {
+        im[i*3]=112; im[i*3+1]=100;
+        world[i*3]=float((i-1)/4)*.017f-.034f;
+        world[i*3+1]=-.06f-.018f*float((i-1)%4);
+    }
+    im[0]=im[1]=112;
+    auto hand=hand_prediction(im,world,.95f,.12f,Square{48,48,90,0,1},frame);
+    REQUIRE(near(hand.score,.95f) && near(hand.subject_left,.88f));
+    REQUIRE(near(hand.world[9].x,.06f) && near(hand.world[9].y,0) && hand.image[9].x>48);
+    REQUIRE(hand_prediction(im,world,.1f,.12f,Square::fit(frame),frame).score==0);
+    world[25]=std::numeric_limits<float>::quiet_NaN();
+    REQUIRE(hand_prediction(im,world,.92f,.12f,Square::fit(frame),frame).score==0);
+}
 static void geometry() {
     uint8_t pixels[] = {1,2,3,255,4,5,6,255,0,0,0,0,7,8,9,255,10,11,12,255};
     Frame f{pixels,2,2,12};
@@ -100,6 +147,7 @@ int main(int argc,char** argv) {
         REQUIRE(m.geometry.face_width==99);
         yz_destroy(nullptr);
         geometry();
+        detail_contract();
         std::cout<<"PASS ABI, geometry, anchors, expressions and keypoints\n";
         if (argc<2) return 0;
         std::string path=argv[1];
@@ -128,6 +176,10 @@ int main(int argc,char** argv) {
             REQUIRE(!sample_result.tracking.present && sample_result.lips.width==0 && sample_result.lips.pucker==0);
             REQUIRE(!yz_run_motion(handle,blank.data(),n,640,480,2576,&m,sizeof(m),msg,sizeof(msg)));
             REQUIRE(!m.input.tracking.present && m.geometry.face_width==0 && m.geometry.first.size==0);
+            yz_live_sample live{};
+            REQUIRE(!yz_run_live(handle,nullptr,blank.data(),n,640,480,2576,&live,sizeof(live),msg,sizeof(msg)));
+            REQUIRE(!live.tongue.score && !live.first.score && !live.second.score);
+            REQUIRE(yz_run_live(handle,handle,blank.data(),n,640,480,2576,&live,sizeof(live),msg,sizeof(msg))!=0);
             yz_destroy(handle); handle=nullptr;
             std::cout<<"PASS real CPU blank video pipeline "<<type<<"\n";
         }
