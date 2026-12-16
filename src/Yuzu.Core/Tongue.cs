@@ -43,6 +43,45 @@ internal sealed class TongueTracker
             Direction(input.Vertical)*length).Bounded();
     }
 
+    // A clear, steady projected tip can start from rest even when visibility
+    // falls just short of the two-exposure path. Require three fresh images,
+    // agreement between two different regression targets, and a stable
+    // displacement in face coordinates. Isolated crops lack this scale.
+    const float Confirm=.90f;
+    int consistent;
+    Vector2 lastTip,lastAxis;
+
+    bool ConfirmProjection(in Observation face)
+    {
+        var t=face.Tongue;
+        float width=face.Geometry.FaceWidth;
+        if(width>=55 && float.IsFinite(width) && t.Extension>=.45f &&
+           t.RootX>0 && t.RootY>0 && t.TipX>0 && t.TipY>0)
+        {
+            // The ray is measured in image pixels with Y down. The signed
+            // motion heads use the eye-aligned patch with Y up.
+            var (s,c)=MathF.SinCos(face.Roll*(MathF.PI/180));
+            float dx=(t.TipX-t.RootX)/width,dy=(t.TipY-t.RootY)/width;
+            var tip=new Vector2(dx*c+dy*s,dx*s-dy*c);
+            var axis=new Vector2(t.Horizontal,t.Vertical);
+            float span=tip.Length();
+            if(span is >=.085f and <=.46f && axis.Length()>=.30f)
+            {
+                axis=Vector2.Normalize(axis);
+                if(Vector2.Dot(axis,tip)>=.70f*span)
+                {
+                    consistent=consistent>0 && Vector2.Dot(lastAxis,axis)>.86f &&
+                        Vector2.Distance(lastTip,tip)<.045f ? consistent+1 : 1;
+                    lastTip=tip;
+                    lastAxis=axis;
+                    return consistent>=3;
+                }
+            }
+        }
+        consistent=0;
+        return false;
+    }
+
     static bool Occluded(Sample face,Sample? palms)
     {
         if(palms==null || !palms.Data.Seen || Math.Abs(palms.Time-face.Time)>135) return false;
@@ -79,16 +118,24 @@ internal sealed class TongueTracker
            face.Time<exposure || Occluded(face,palms))
         {
             pending=visible=false;
+            consistent=0;
             target=default;
         }
         else if(face.Time!=exposure)
         {
-            if(face.Time-exposure>250) pending=visible=false;
+            if(face.Time-exposure>250)
+            {
+                pending=visible=false;
+                consistent=0;
+            }
             exposure=face.Time;
-            var next=Decode(face.Data.Tongue,visible?Stay:Enter);
+            var next=Decode(face.Data.Tongue,visible?Stay:Confirm);
             bool hit=next.Out>0;
-            visible=hit && (pending || visible);
-            pending=hit;
+            bool strong=hit && face.Data.Tongue.Score>=Enter;
+            bool held=hit && !visible && ConfirmProjection(face.Data);
+            visible=hit && (visible || strong && pending || held);
+            pending=strong;
+            if(!hit || visible) consistent=0;
             target=visible?next:default;
         }
         // Same exposure can advance the display filter, never the evidence

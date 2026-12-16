@@ -13,6 +13,47 @@ internal static class TongueTests
     static Observation Face(TongueInput input)=>new() { Present=1,Confidence=.98f,Nose=new(320,150,1),
         Geometry=new(new(320,220,1),140,default,default), Tongue=input };
 
+    static void ConfirmVisibleTip()
+    {
+        var zero=new Neutral();
+        var track=new Smoother();
+        var ray=new TongueInput(.92f,.66f,.45f,0,320,190,338,190);
+        float Feed(long now,TongueInput t,long? exposure=null,float width=140,float roll=0)
+        {
+            var f=Face(t);
+            f.Geometry=f.Geometry with {FaceWidth=width};
+            f.Roll=roll;
+            return track.At(now,new(f,exposure??now),null,zero,false,TrackingMode.Face).Tongue.Out;
+        }
+        foreach(var bad in new[] { ray with {Score=.87f},ray with {TipX=325},ray with {Horizontal=-.4f},
+            ray with {Horizontal=.01f},ray with {TipX=float.NaN},ray with {Extension=.14f} })
+        {
+            track=new();
+            for(int i=0;i<9;i++) Require(Feed(i*33,bad)==0,"uncertain or inconsistent tip");
+        }
+        track=new();
+        for(int i=0;i<9;i++)
+            Require(Feed(33*i,ray,width:0)==0,"tip without a face scale");
+        track=new();
+        for(int i=0;i<10;i++) Require(Feed(i*33,i%2==0?ray:ray with {Horizontal=-.5f,TipX=302})==0,
+            "unstable direction cannot confirm");
+        track=new();
+        for(int i=0;i<10;i++) Require(Feed(i*33,i%2==0?ray:ray with {TipX=352})==0,
+            "unstable displacement cannot confirm");
+        track=new();
+        Require(Feed(0,ray)==0 && Feed(12,ray,0)==0 && Feed(33,ray)==0 && Feed(52,ray,33)==0,
+            "duplicate draws must not advance tentative evidence");
+        Require(Feed(66,default)==0 && Feed(99,ray)==0 && Feed(132,ray)==0 &&
+            Feed(462,ray)==0 && Feed(495,ray)==0 && Feed(528,ray)>.1f,
+            "gap or missing score restarts confirmation");
+        // The same displacement after in-plane rotation and a change in scale.
+        track=new();
+        var turned=ray with { TipX=324.5f,TipY=197.79423f };
+        Require(Feed(0,turned,width:70,roll:60)==0 && Feed(33,turned,width:70,roll:60)==0 &&
+            Feed(66,turned,width:70,roll:60)>.1f,"scale and head roll compensation");
+        Console.WriteLine("PASS projected tip confirmation, fresh timestamps, direction, displacement, scale and roll");
+    }
+
     static void LipOcclusion()
     {
         var baseline=new Neutral(ChinDrop:.5f,Lips:new(0,0,0,0,0,0,.58f,.02f),
@@ -53,6 +94,7 @@ internal static class TongueTests
     public static void Run(string folder)
     {
         LipOcclusion();
+        ConfirmVisibleTip();
         TonguePose Project(float x,float y)=>Motion.Map(Face(new(.997f,.72f,x,y)),default,new(),false).Tongue;
         var middle=Project(0,0);
         Require(middle.Out>.6f && Project(.07f,-.07f)==middle,"quiet directional band");
