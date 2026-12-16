@@ -29,9 +29,10 @@ public sealed record Neutral(
     float Yaw = 0, float Pitch = 0, float Roll = 0, float BlinkL = 0, float BlinkR = 0,
     float Jaw = 0, float Smile = 0, float ShoulderL = .66f, float ShoulderR = .66f,
     float ArmL = 12, float ArmR = -12, bool ElbowsCalibrated = false, LipInput Lips = default,
-    float ClosedL = 0, float ClosedR = 0, float FaceScale=.6f, float ChinDrop=.49f, bool ShouldersCalibrated=false)
+    float ClosedL = 0, float ClosedR = 0, float FaceScale=.6f, float ChinDrop=.49f, bool ShouldersCalibrated=false,
+    MouthRest Mouth=default)
 {
-    public bool Valid => Math.Abs(Yaw) <= 85 && Math.Abs(Pitch) <= 85 && Math.Abs(Roll) <= 85 &&
+    public bool Valid => Mouth.Valid && Math.Abs(Yaw) <= 85 && Math.Abs(Pitch) <= 85 && Math.Abs(Roll) <= 85 &&
         BlinkL is >= 0 and < .6f && BlinkR is >= 0 and < .6f && Jaw is >= 0 and <= 1 &&
         (ClosedL==0 || ClosedL>=BlinkL+.12f && ClosedL<=1) &&
         (ClosedR==0 || ClosedR>=BlinkR+.12f && ClosedR<=1) &&
@@ -74,7 +75,7 @@ public static class Motion
     // Continuous visual articulation, not an audio phoneme classifier. Center
     // every independent input on the user's neutral pose. A jaw-open score on
     // its own cannot distinguish a narrow O from an open A or a closed pout.
-    static (float jaw,float smile,LipPose lips) Articulate(Observation face, Neutral zero)
+    static (float jaw,float smile,LipPose lips) Articulate(Observation face, Neutral zero,MouthSensitivity sensitivity)
     {
         var m=face.Lips;
         var n=zero.Lips;
@@ -102,10 +103,11 @@ public static class Motion
         // A brief bilabial press can coincide with a residual jaw score. Use
         // the measured aperture to suppress implausible open+closed mixtures.
         close*=1-U(opening*2.6f);
-        jaw=(.45f*jaw+.55f*opening)*(1-close)*(1-.24f*pucker);
         smile*=1-.8f*Math.Max(round,funnel);
-        return (jaw,smile,new(funnel,pucker,stretch(m.StretchLeft,n.StretchLeft),
-            stretch(m.StretchRight,n.StretchRight),close));
+        var lips=new LipPose(funnel,pucker,stretch(m.StretchLeft,n.StretchLeft),
+            stretch(m.StretchRight,n.StretchRight),close);
+        var reading=JawResponse.Read(face,zero,lips,sensitivity);
+        return (reading.Enter?reading.Weight:0,smile,lips);
     }
 
     // The diagonal distance grows on a unilateral shrug. Use horizontal
@@ -144,12 +146,13 @@ public static class Motion
         return new(lift,upper,lower,reach);
     }
 
-    public static Rig Map(Observation face, Observation pose, Neutral zero, bool mirror)
+    public static Rig Map(Observation face, Observation pose, Neutral zero, bool mirror,
+                          MouthSensitivity sensitivity=MouthSensitivity.Standard)
     {
         var rig=Rig.Neutral;
         if (face.Seen)
         {
-            var mouth=Articulate(face,zero);
+            var mouth=Articulate(face,zero,sensitivity);
             rig=rig with {
                 Yaw=Clamp(face.Yaw-zero.Yaw,46),
                 Pitch=Clamp(face.Pitch-zero.Pitch,30),
@@ -181,6 +184,7 @@ public sealed class Smoother
     Rig current=Rig.Neutral;
     readonly HeadContinuity head=new();
     readonly TongueTracker tongue=new();
+    readonly JawResponse jaw=new();
     public long HeadMissingMilliseconds(long now)=>head.MissingFor(now);
     RaiseTracker raises=new();
     WristTracker wrists=new();
@@ -196,7 +200,8 @@ public sealed class Smoother
     public bool RightRaised=>raises.RightRaised;
 
     public Rig At(long now, Sample? face, Sample? body, Neutral zero, bool mirror,
-                  TrackingMode mode=TrackingMode.Full, Sample? palms=null)
+                  TrackingMode mode=TrackingMode.Full, Sample? palms=null,
+                  MouthSensitivity sensitivity=MouthSensitivity.Standard)
     {
         if(prior!=mode)
         {
@@ -304,7 +309,7 @@ public sealed class Smoother
             F(p0.Close,p1.Close,tau));
         current=new(Head(current.Yaw,goal.Yaw),Head(current.Pitch,goal.Pitch),Head(current.Roll,goal.Roll),
             Eye(current.LeftEye,goal.LeftEye,ref closeL),Eye(current.RightEye,goal.RightEye,ref closeR),
-            F(current.Jaw,goal.Jaw,tau),F(current.Smile,goal.Smile,82),A(current.Left,goal.Left),A(current.Right,goal.Right),lips,
+            jaw.Step(current.Jaw,dt,face,zero,p1,sensitivity,head.ChangedSubject),F(current.Smile,goal.Smile,82),A(current.Left,goal.Left),A(current.Right,goal.Right),lips,
             tongue.Step(dt,now,face,palms,head.ChangedSubject));
         return mirror?current.Reflect():current;
     }
@@ -331,6 +336,7 @@ public sealed class Calibration(TrackingMode mode=TrackingMode.Full)
     // Store only ratios. Moving the camera does not leave a fixed pixel anchor.
     static Neutral Scale(Neutral entry,Observation f,Observation p)
     {
+        entry=entry with { Mouth=MouthRest.From(f) };
         float width=f.Geometry.FaceWidth;
         if(!(width>8 && float.IsFinite(width))) return entry;
         float span=Motion.Paired(f,p)?Motion.LiftReference(p):0;
@@ -434,13 +440,23 @@ public sealed class Calibration(TrackingMode mode=TrackingMode.Full)
         Hint=$"请保持放松  {Count} / {Needed}";
         if (Count<Needed) return null;
         float Median(Func<Neutral,float> select) => samples.Select(select).Order().ElementAt(samples.Count/2);
+        float Noise(Func<Neutral,float> select)
+        {
+            // Median absolute deviation resists a blink or a single bad mesh.
+            float centre=Median(select);
+            return Math.Clamp(1.4826f*Median(s=>Math.Abs(select(s)-centre)),0,1);
+        }
         bool arm=samples.Count(s=>s.ElbowsCalibrated)>Needed/2;
+        bool measured=samples.Count(s=>s.Mouth.Measured)>Needed/2;
+        var rest=new MouthRest(Median(s=>s.Mouth.RawJaw),Median(s=>s.Mouth.SideGap),
+            Noise(s=>s.Lips.Gap),Noise(s=>measured?s.Mouth.RawJaw:s.Jaw),measured,
+            Median(s=>s.Mouth.Band),Noise(s=>s.Mouth.Band),Median(s=>s.Mouth.BandQuality));
         return new(Median(s=>s.Yaw),Median(s=>s.Pitch),Median(s=>s.Roll),Median(s=>s.BlinkL),Median(s=>s.BlinkR),
             Median(s=>s.Jaw),Median(s=>s.Smile),Median(s=>s.ShoulderL),Median(s=>s.ShoulderR),
             arm?Median(s=>s.ArmL):12,arm?Median(s=>s.ArmR):-12,arm,
             new(Median(s=>s.Lips.Funnel),Median(s=>s.Lips.Pucker),Median(s=>s.Lips.StretchLeft),
                 Median(s=>s.Lips.StretchRight),Median(s=>s.Lips.Close),Median(s=>s.Lips.Press),
                 Median(s=>s.Lips.Width),Median(s=>s.Lips.Gap)),FaceScale:Median(s=>s.FaceScale),ChinDrop:Median(s=>s.ChinDrop),
-            ShouldersCalibrated:samples.Count(s=>s.ShouldersCalibrated)>Needed/2);
+            ShouldersCalibrated:samples.Count(s=>s.ShouldersCalibrated)>Needed/2,Mouth:rest);
     }
 }

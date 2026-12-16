@@ -50,6 +50,12 @@ public partial class Setup : Window
         RefreshGuide();
         AutoStart.IsChecked=choice.StartTracking;
         StayOnTop.IsChecked=choice.Topmost;
+        SpeechLevel.ItemsSource=new[]{"标准","灵敏 · 轻声说话","平稳 · 减少误动"};
+        SpeechLevel.SelectedIndex=(int)choice.Sensitivity;
+        SpeechLevel.SelectionChanged+=(_,_)=>{
+            if(SpeechLevel.SelectedIndex>=0)
+                choice=choice with { Sensitivity=(MouthSensitivity)SpeechLevel.SelectedIndex };
+        };
         FaceDevice.ItemsSource=BodyDevice.ItemsSource=Enum.GetValues<Backend>();
         FaceRate.ItemsSource=BodyRate.ItemsSource=new int[]{10,15,20,24,30};
         FaceDevice.SelectedItem=choice.Face; BodyDevice.SelectedItem=choice.Pose;
@@ -548,7 +554,7 @@ public partial class Setup : Window
             else UpdateMessage("跟踪已暂停。请返回检查跟踪设备。",fault);
             if(step==1) CameraResult.Text="预览已停止";
             if(step==3) Tracking.Text="跟踪已暂停";
-            if(step==4) { FinalState.Text="跟踪已暂停"; MouthState.Text=BlinkSignals.Text=LaneRates.Text=""; }
+            if(step==4) { FinalState.Text="跟踪已暂停"; MouthState.Text=BlinkSignals.Text=JawSignals.Text=LaneRates.Text=""; }
             Next.IsEnabled=false; calibration=null; verified=false;
             DropPreview();
             return;
@@ -608,6 +614,9 @@ public partial class Setup : Window
                 $"角色　左眼 {pose.RightEye:P0}　右眼 {pose.LeftEye:P0}（闭合幅度）":"暂时看不清双眼";
             if(BlinkDetails.IsExpanded)
             {
+                JawSignals.Text=expressions?
+                    $"张嘴原始值 {f!.Data.Metrics.RawJaw:P1}　唇距 {f.Data.Lips.Gap:P1}（相对眼距）\n"+
+                    $"校准后 {Motion.Map(f.Data,default,choice.Zero,false,choice.Sensitivity).Jaw:P1}　角色张嘴 {pose.Jaw:P1}":"";
                 string Timing(string name,Sample? sample,DeviceState state)
                 {
                     var rate=sample is { RateHz:>0 } && sample.Current(now,400)?$"{sample.RateHz:0.0} 帧/秒":"测量中";

@@ -68,7 +68,7 @@ internal sealed class AvatarCheck
         avatar=Glb.Load(path);
         this.legacy=legacy;
     }
-    public Frame Render(Rig rig,bool markHand=false,bool markHead=false)
+    public Frame Render(Rig rig,bool markHand=false,bool markHead=false,int pixels=Side)
     {
         // WPF's synchronous bitmap channel is independent of the live
         // window compositor. Never mutate or reuse a mesh submitted to
@@ -93,13 +93,16 @@ internal sealed class AvatarCheck
         {
             // Diagnostic pass on a separate, never-shown scene. Change only
             // color on an example region, leaving geometry and Z intact.
-            var node=avatar.Bones[markHead?"head":"leftHand"];
+            var nodes=avatar.Bones.Where(kv=>markHead?kv.Key=="head":kv.Key=="leftHand" ||
+                kv.Key.StartsWith("left",StringComparison.Ordinal) &&
+                new[]{"Thumb","Index","Middle","Ring","Little"}.Any(d=>kv.Key.Contains(d,StringComparison.Ordinal)))
+                .Select(kv=>kv.Value).ToHashSet();
             for(int i=0;i<avatar.Parts.Length;i++)
             {
                 var p=avatar.Parts[i];
                 bool region=p.Skin is { } skin?
-                    Enumerable.Range(0,p.Positions.Length).All(k=>skin.Joints[skin.Indices[k*4]]==node):
-                    p.Node==node;
+                    Enumerable.Range(0,p.Positions.Length).All(k=>nodes.Contains(skin.Joints[skin.Indices[k*4]])):
+                    nodes.Contains(p.Node);
                 if(region && character.Model.Children[i] is GeometryModel3D piece)
                     piece.Material=piece.BackMaterial=new DiffuseMaterial(Brushes.Magenta) {
                         AmbientColor=Colors.White, Color=Colors.Black
@@ -107,7 +110,7 @@ internal sealed class AvatarCheck
             }
         }
         character.Model.Freeze();
-        return Pixels(scene);
+        return Pixels(scene,pixels);
     }
 
     // Two opaque test planes use exactly the desktop viewport, light and
@@ -136,17 +139,17 @@ internal sealed class AvatarCheck
         return Pixels(scene);
     }
 
-    static Frame Pixels(Scene scene)
+    static Frame Pixels(Scene scene,int side=Side)
     {
-        scene.Measure(new Size(Side,Side));
-        scene.Arrange(new Rect(0,0,Side,Side));
+        scene.Measure(new Size(side,side));
+        scene.Arrange(new Rect(0,0,side,side));
         scene.UpdateLayout();
-        var target=new RenderTargetBitmap(Side,Side,96,96,PixelFormats.Pbgra32);
+        var target=new RenderTargetBitmap(side,side,96,96,PixelFormats.Pbgra32);
         target.Render(scene);
-        byte[] data=new byte[Side*Side*4];
-        target.CopyPixels(data,Side*4,0);
+        byte[] data=new byte[side*side*4];
+        target.CopyPixels(data,side*4,0);
         // Share immutable pixels with the window, never its render target.
-        var bitmap=BitmapSource.Create(Side,Side,96,96,PixelFormats.Pbgra32,null,data,Side*4);
+        var bitmap=BitmapSource.Create(side,side,96,96,PixelFormats.Pbgra32,null,data,side*4);
         bitmap.Freeze();
         int count=0,white=0,color=0;
         for(int i=0;i<data.Length;i+=4)

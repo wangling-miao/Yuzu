@@ -116,6 +116,24 @@ public partial class App
         {
             var check=new AvatarCheck(Runtime.Bundled(sampleName));
             var rest=check.Render(Rig.Neutral);
+            var smallRest=check.Render(Rig.Neutral,pixels:200);
+            var smallJaw=check.Render(Rig.Neutral with { Jaw=.14f },pixels:200);
+            Evidence(smallRest,sampleName+"-rest-200");
+            Evidence(smallJaw,sampleName+"-soft-open-200");
+            int changed=smallRest.Changed(smallJaw);
+            Check(changed>=5,sampleName+" low jaw response at 200px");
+            Mark($"{sampleName} 200px WPF neutral to 14% mouth changed {changed} pixels");
+            var tongueLeft=check.Render(Rig.Neutral with { Jaw=.34f,Tongue=new(.94f,.72f,0) });
+            var tongueRight=check.Render(Rig.Neutral with { Jaw=.34f,Tongue=new(.94f,-.72f,0) });
+            Check(tongueLeft.Changed(tongueRight)>12,sampleName+" independent tongue direction");
+            Evidence(tongueLeft,sampleName+"-tongue-left");
+            var palmFrame=check.Render(DemoMotion.At(13.65f));
+            var dorsalFrame=check.Render(DemoMotion.At(15));
+            var fistFrame=check.Render(DemoMotion.At(16.7f));
+            Check(palmFrame.Changed(dorsalFrame)>40 && palmFrame.Changed(fistFrame)>40,sampleName+" hand silhouettes");
+            Evidence(palmFrame,sampleName+"-palm");
+            Evidence(dorsalFrame,sampleName+"-dorsal");
+            Evidence(fistFrame,sampleName+"-fist");
             // Fixed 480px camera, independent eye regions. A change in
             // geometry or total silhouette alone cannot prove a closed eye.
             var closed=check.Render(Rig.Neutral with { LeftEye=1,RightEye=1 });

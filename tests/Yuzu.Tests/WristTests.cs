@@ -90,7 +90,7 @@ internal static class WristTests
         var cover=Wrist();
         Require(Math.Abs(cover.X-a.FaceFront.X)<span*.085f,"centered wrist slid off nose");
         Test(DemoMotion.Hand(-.23f,.36f,1));
-        Require(Wrist().X<a.FaceFront.X-.025f*span,"hand cannot cross the nose while extended");
+        Require(Wrist().X<a.FaceFront.X-.025f*span,$"hand cannot cross the nose while extended {a.Title}, relative x={(Wrist().X-a.FaceFront.X)/span:F4}");
         Test(DemoMotion.Hand(.025f,.46f,1));
         var palm=HandPoints(a,"leftHand").ToArray();
         var front=a.FaceFront;

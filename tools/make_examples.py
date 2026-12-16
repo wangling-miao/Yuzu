@@ -81,6 +81,12 @@ class Model:
                         self.oval(bone,"315471",point,(r*.84,r*.84,r*.84),quality=5)
                     self.oval(bone,color,middle,(r,.50*length+r*(.52 if self.robot else .78),r),
                               angle,quality=6)
+                    if j==2:
+                        # A dorsal nail / cap makes a roll readable even on a
+                        # tiny sprite. It is weighted to this distal joint.
+                        self.oval(bone,"F4B279" if self.robot else "F5AC98",
+                                  (middle[0],middle[1],middle[2]+r*.95),
+                                  (r*.62,length*.36,.006),angle,quality=4)
                     point=tuple(p+d*length for p,d in zip(point,u))
                     parent=bone
 
@@ -267,6 +273,15 @@ def draw(robot,path):
         oval(lower,dark,(.863*s,-2.412,.203),(.209,.104,.214))
         oval(palm,cream if robot else peach,(s*.86,-2.657,.217),(.178,.228,.114))
         if robot:
+            oval(palm,dark,(s*.86,-2.661,.115),(.088,.105,.018),quality=6)
+            oval(palm,"52E9D7",(s*.86,-2.661,.101),(.057,.067,.011),quality=6)
+            oval(palm,"EE8B42",(s*.86,-2.661,.32),(.108,.114,.018),quality=6)
+            oval(palm,cream,(s*.86,-2.661,.334),(.042,.073,.008),.45*s,quality=5)
+        else:
+            sweep(palm,"EB9C80",[(s*.75,-2.659,.127),(s*.81,-2.712,.092),
+                  (s*.9,-2.74,.10),(s*.974,-2.713,.128)],.009,.006,.55,.6)
+            oval(palm,"FFB99E",(s*.792,-2.616,.114),(.055,.073,.014),-.56*s,quality=6)
+        if robot:
             oval(h,cream,(1.067*s,.024,.057),(.173,.387,.285))
             oval(h,"D35337",(1.176*s,.021,.13),(.115,.266,.188))
         else:
@@ -351,15 +366,15 @@ def draw(robot,path):
     def tip(y):
         return min(1,max(0,(-.527-y)/.027))
     m.targets["Lingual"]={
-        "tongueOut":lambda x,y,q:(1.13*x,-.154*tip(y),.094+.134*tip(y)+2.35*(q-z+.057)),
+        "tongueOut":lambda x,y,q:(1.13*x,-.154*tip(y),.112+.162*tip(y)+2.35*(q-z+.049)),
         "tongueLeft":lambda x,y,q:(.144*tip(y),.073*tip(y),0),
         "tongueRight":lambda x,y,q:(-.144*tip(y),.073*tip(y),0),
         "tongueUp":lambda x,y,q:(0,.304*tip(y),.048*tip(y)),
         "tongueDown":lambda x,y,q:(0,-.098*tip(y),.013*tip(y))}
-    oval("Lingual","DA415B",(0,-.540,z-.057),(.041,.014,.008),quality=10)
-    oval("Lingual","FC8190",(0,-.541,z-.054),(.037,.012,.006),quality=10)
-    oval("Lingual","C14363",(0,-.537,z-.048),(.002,.006,.001))
-    oval("Lingual","FFD3BB",(-.019,-.547,z-.049),(.006,.0016,.001))
+    oval("Lingual","DA415B",(0,-.540,z-.049),(.041,.014,.008),quality=10)
+    oval("Lingual","FC8190",(0,-.541,z-.046),(.037,.012,.006),quality=10)
+    oval("Lingual","C14363",(0,-.537,z-.040),(.002,.006,.001))
+    oval("Lingual","FFD3BB",(-.019,-.547,z-.041),(.006,.0016,.001))
     if not robot:
         m.fingers()
     # Scarf and enamel hex badge.

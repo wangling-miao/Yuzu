@@ -9,7 +9,7 @@ static class Synthetic
     public static VideoFrame Draw(float lift=0, float shut=0, float jaw=0, float roll=0, float? leftBlink=null, float? rightBlink=null,
                                   float mouthWidth=1, float compression=0,float smile=0, int height=480,
                                   float rightLift=0,float shrug=0,int nearHands=0,int palmOffset=164,int wristY=170,float nod=0,bool foreground=false,float handScale=1,float turn=0,
-                                  float handRoll=0,float curl=0)
+                                  float handRoll=0,float curl=0,bool glasses=false,float glint=0,float exposure=1)
     {
         var f=new VideoFrame(640,height,Environment.TickCount64);
         var pixels=f.Bytes;
@@ -138,6 +138,20 @@ static class Synthetic
             }
             Face(s*41,23,20,13,0xe39682,0,.07,1);
         }
+        if(glasses)
+        {
+            for(int s=-1;s<=1;s+=2)
+            {
+                // Thin synthetic rims, moving glint. No actual user image.
+                for(int k=0;k<100;k++)
+                {
+                    double a=k*Math.PI/50;
+                    Face(s*29+25*Math.Cos(a),-5+16*Math.Sin(a),1.14,1.1,0x382F32);
+                }
+                if(glint>0) Face(s*29-10+glint*6,-9,7*glint,1.48,0xEEE8DB,-.44,.1,.5);
+            }
+            Face(0,-6,5,1.5,0x382F32);
+        }
         Face(4,10,11,28,0xab6d55,-.1,.2,1);
         Face(-1,10,9,25,0xf3ba93,0,.34,.65);
         Face(0,24,14,7,0xb9755c,0,.35,.4);
@@ -151,6 +165,10 @@ static class Synthetic
             for(int s=-1;s<=1;s+=2)
                 Face(s*23*mouthWidth,44+jaw*4-smile*2,12*mouthWidth,2.7,0x6c2f2f,-s*.57*smile,.22);
         if(foreground) DrawPalms();
+        if(exposure!=1)
+            for(int i=0;i<f.ByteCount;i+=4)
+                for(int channel=0;channel<3;channel++)
+                    pixels[i+channel]=(byte)Math.Clamp(pixels[i+channel]*exposure,0,255);
         return f;
     }
 }

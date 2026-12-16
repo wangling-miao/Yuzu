@@ -151,9 +151,15 @@
               <Button x:Name="CalibrateBlink" Content="校准闭眼" Click="BeginBlink" Padding="11,5" Margin="0,0,9,0"/>
               <TextBlock x:Name="BlinkInfo" Style="{StaticResource Copy}" FontSize="13" VerticalAlignment="Center" Text="眨眼太浅时试试"/>
             </WrapPanel>
-            <Expander x:Name="BlinkDetails" Header="跟踪与眨眼详情" Margin="0,0,0,6">
+            <DockPanel Margin="0,2,0,8">
+              <TextBlock Text="口型灵敏度" VerticalAlignment="Center" Margin="0,0,16,0"/>
+              <ComboBox x:Name="SpeechLevel" AutomationProperties.Name="口型灵敏度"
+                        ToolTip="轻声说话时可以调高。闭嘴时嘴巴会动，可以调低或重新校准。"/>
+            </DockPanel>
+            <Expander x:Name="BlinkDetails" Header="跟踪详情" Margin="0,0,0,6">
               <StackPanel>
                 <TextBlock x:Name="BlinkSignals" MinHeight="38" FontSize="13" Style="{StaticResource Copy}"/>
+                <TextBlock x:Name="JawSignals" Style="{StaticResource Copy}" FontSize="13" Margin="0,0,0,6"/>
                 <TextBlock x:Name="LaneRates" MinHeight="56" FontSize="13" Style="{StaticResource Copy}"/>
               </StackPanel>
             </Expander>

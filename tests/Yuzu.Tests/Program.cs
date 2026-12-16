@@ -186,6 +186,7 @@ static void CheckCpu(string models,string characters)
     Console.WriteLine($"CPU neutral yaw={a.Yaw:F2} pitch={a.Pitch:F2} roll={a.Roll:F2} paired={Motion.Paired(a,plain)} nose={plain.Nose} shoulders={plain.ShoulderL} / {plain.ShoulderR}");
     Require(zero is { Valid:true },"CPU neutral calibration: "+calibration.Hint);
     Speech.Run(face,characters,zero!);
+    QuietSpeech.Run(face,characters);
     Gestures.Pixels(models,face,body,zero!);
     var single=Motion.Map(lf,body.Infer(leftOnly),zero!,false);
     Console.WriteLine($"CPU unilateral left eye={single.RightEye:F2}, other={single.LeftEye:F2}, arm={single.Right.Upper:F1}, mouth={single.Lips.Max:F2}");
@@ -365,6 +366,17 @@ if(args is ["--hand-pixels",var handDir])
     using var fp=new NativeProcessor(Pipeline.Face,Backend.CPU,handDir);
     using var pp=new NativeProcessor(Pipeline.Pose,Backend.CPU,Path.Combine(handDir,ModelStore.PoseName));
     Gestures.Pixels(handDir,fp,pp,new());
+    return;
+}
+if(args is ["--rig-gallery",var fixtureFolder,var png])
+{
+    RigRaster.Gallery(fixtureFolder,png);
+    return;
+}
+if(args is ["--articulation",var speechDir,var speechCharacters,..])
+{
+    using var mouthProcessor=new NativeProcessor(Pipeline.Face,Backend.CPU,speechDir);
+    QuietSpeech.Run(mouthProcessor,speechCharacters,args.Length==4?args[3]:null);
     return;
 }
 if(args is ["--detail-rig",var detailFolder])
