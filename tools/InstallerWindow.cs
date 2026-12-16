@@ -25,6 +25,17 @@ public static class InstallerWindow
             return path.ToString();
         } finally { Marshal.FinalReleaseComObject(link); }
     }
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool GetExitCodeProcess(Microsoft.Win32.SafeHandles.SafeProcessHandle handle,out uint exitCode);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern uint WaitForSingleObject(Microsoft.Win32.SafeHandles.SafeProcessHandle handle,uint timeout);
+    public static uint WaitForExit(Microsoft.Win32.SafeHandles.SafeProcessHandle handle)
+    {
+        if(WaitForSingleObject(handle,45000)!=0) throw new TimeoutException("The application did not exit");
+        uint exitCode;
+        if(!GetExitCodeProcess(handle,out exitCode)) throw new System.ComponentModel.Win32Exception();
+        return exitCode;
+    }
     delegate bool Visitor(IntPtr hwnd, IntPtr data);
     [DllImport("user32")] static extern bool EnumWindows(Visitor cb, IntPtr data);
     [DllImport("user32")] static extern bool EnumChildWindows(IntPtr parent, Visitor cb, IntPtr data);

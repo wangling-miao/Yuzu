@@ -146,7 +146,19 @@ public partial class App
 #pragma warning restore WPF0001
         string imported=Path.Combine(runtime.DataPath,"外部 演示.glb");
         File.Copy(Runtime.Bundled("Orbit"),imported);
-        var (compare,action)=AvatarCheck.Compare(imported);
+        AvatarCheck.Frame? mintBase=null,orbitBase=null;
+        void InspectPose(int index,AvatarCheck.Frame mint,AvatarCheck.Frame orbit)
+        {
+            if(index==0) { mintBase=mint;orbitBase=orbit; }
+            int first=mintBase!.Changed(mint),second=orbitBase!.Changed(orbit);
+            Mark($"offline pose {index}, changed pixels Mint={first}/{mintBase.Solid} Orbit={second}/{orbitBase.Solid}");
+            Check(mint.Solid>1000 && orbit.Solid>1000 && mint.Colorful>500 && orbit.Colorful>500,
+                "blank character comparison");
+            if(index is >=1 and <=3)
+                Check(first>8 && second>8 && first<mintBase.Solid*.2 && second<orbitBase.Solid*.2,
+                    "blink must affect the eyes without changing the entire surface");
+        }
+        var (compare,action)=AvatarCheck.Compare(imported,InspectPose);
         compare.Show();
         await Until(()=>compare.IsLoaded && compare.IsVisible,"offline role comparison");
         foreach(int move in new[]{0,1,2,3,4,5})
@@ -155,6 +167,8 @@ public partial class App
             await Task.Delay(70);
             Snapshot((FrameworkElement)compare.Content,Path.Combine(output,$"compare-{move}.png"));
         }
+        for(int repeat=0;repeat<3;repeat++)
+        foreach(int index in new[]{0,3,4,5,2,1}) action.SelectedIndex=index;
         compare.Close();
         Check(runtime.Session==null && opens==0,"offline comparison must leave the camera closed");
         Mark("offline comparison dialog, two characters, all six poses, no camera");

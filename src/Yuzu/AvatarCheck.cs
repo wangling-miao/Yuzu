@@ -7,7 +7,7 @@ namespace Yuzu;
 // or camera preview. The same renderer is used by the wizard and overlay.
 internal sealed class AvatarCheck
 {
-    internal sealed record Frame(RenderTargetBitmap Bitmap,byte[] Pixels,int Solid,int White,int Colorful)
+    internal sealed record Frame(BitmapSource Bitmap,byte[] Pixels,int Solid,int White,int Colorful)
     {
         public string Summary=>Solid==0 ? "没有可见像素" : $"彩色 {Colorful/(double)Solid:P1}　白色 {White/(double)Solid:P1}";
         public int ZeroAlphaRgb
@@ -60,11 +60,21 @@ internal sealed class AvatarCheck
         }
     }
 
-    readonly Scene scene=new();
+    readonly Avatar avatar;
+    readonly bool legacy;
     const int Side=480;
     public AvatarCheck(string path,bool legacy=false)
     {
-        var character=new ModelView(Glb.Load(path));
+        avatar=Glb.Load(path);
+        this.legacy=legacy;
+    }
+    public Frame Render(Rig rig)
+    {
+        // WPF's synchronous bitmap channel is independent of the live
+        // window compositor. Never mutate or reuse a mesh submitted to
+        // that channel. Only CPU-side glTF data persists across poses.
+        var scene=new Scene();
+        var character=new ModelView(avatar);
         if(legacy)
         {
             // Diagnostic control for the generated test card, never applied
@@ -78,19 +88,18 @@ internal sealed class AvatarCheck
             }
         }
         scene.Replace(character);
+        scene.Set(rig,0,false);
+        character.Model.Freeze();
         scene.Measure(new Size(Side,Side));
         scene.Arrange(new Rect(0,0,Side,Side));
         scene.UpdateLayout();
-    }
-
-    public Frame Render(Rig rig)
-    {
-        scene.Set(rig,0,false);
-        var bitmap=new RenderTargetBitmap(Side,Side,96,96,PixelFormats.Pbgra32);
-        bitmap.Render(scene);
-        bitmap.Freeze();
+        var target=new RenderTargetBitmap(Side,Side,96,96,PixelFormats.Pbgra32);
+        target.Render(scene);
         byte[] data=new byte[Side*Side*4];
-        bitmap.CopyPixels(data,Side*4,0);
+        target.CopyPixels(data,Side*4,0);
+        // Share immutable pixels with the window, never its render target.
+        var bitmap=BitmapSource.Create(Side,Side,96,96,PixelFormats.Pbgra32,null,data,Side*4);
+        bitmap.Freeze();
         int count=0,white=0,color=0;
         for(int i=0;i<data.Length;i+=4)
         {
@@ -104,7 +113,8 @@ internal sealed class AvatarCheck
         return new(bitmap,data,count,white,color);
     }
 
-    internal static (Window Dialog,ComboBox Choice) Compare(string path)
+    internal static (Window Dialog,ComboBox Choice) Compare(string path,
+        Action<int,Frame,Frame>? inspect=null)
     {
         var mint=new AvatarCheck(Runtime.DefaultModel);
         var selected=new AvatarCheck(path);
@@ -119,6 +129,7 @@ internal sealed class AvatarCheck
         grid.ColumnDefinitions.Add(new()); grid.ColumnDefinitions.Add(new());
         var reference=mint.Render(Rig.Neutral);
         var rest=selected.Render(Rig.Neutral);
+        var cache=new Dictionary<int,(Frame,Frame)> { [0]=(reference,rest) };
         var options=new ComboBox { ItemsSource=new[] {"自然睁眼","角色左眼闭合","角色右眼闭合","双眼闭合","抬起角色左手","低头并闭眼"},
             SelectedIndex=0,Margin=new Thickness(0,12,0,5),MinWidth=195,HorizontalAlignment=HorizontalAlignment.Left };
         var images=new[]{new Image(),new Image()};
@@ -139,8 +150,12 @@ internal sealed class AvatarCheck
                 5=>Rig.Neutral with { Pitch=17,RightEye=1,LeftEye=1 },
                 _=>Rig.Neutral
             };
-            var test=mint.Render(rig);
-            var sample=selected.Render(rig);
+            int pose=options.SelectedIndex;
+            if(pose<0) return;
+            if(!cache.TryGetValue(pose,out var frames))
+                cache[pose]=frames=(mint.Render(rig),selected.Render(rig));
+            var (test,sample)=frames;
+            inspect?.Invoke(pose,test,sample);
             images[0].Source=test.Bitmap; images[1].Source=sample.Bitmap;
             labels[0].Text=$"Mint\n{test.Summary}\n变化 {reference.Changed(test):N0} 像素";
             labels[1].Text=$"{Path.GetFileName(path)}\n{sample.Summary}\n变化 {rest.Changed(sample):N0} 像素";
@@ -149,7 +164,9 @@ internal sealed class AvatarCheck
         root.Children.Add(new TextBlock { Text="对比角色",FontSize=23,FontWeight=FontWeights.SemiBold });
         root.Children.Add(new TextBlock { Text="闭眼动作使用完整幅度。你可以对比颜色、眼皮和手臂的位置。",TextWrapping=TextWrapping.Wrap });
         root.Children.Add(options); root.Children.Add(compare); root.Children.Add(grid);
-        card.Content=new ScrollViewer { Content=root,VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
+        var scroll=new ScrollViewer { Content=root,VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
+        scroll.SetResourceReference(Control.BackgroundProperty,"SolidBackgroundFillColorBaseBrush");
+        card.Content=scroll;
         Paint();
         return (card,options);
     }

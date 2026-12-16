@@ -109,8 +109,14 @@ function Close-Wizard($process, [string]$description) {
         $process.MainWindowTitle -match 'Yuzu\s+·\s+桌宠设置' -and $process.Responding
     } 'installed application wizard' | Out-Null
     Confirm-Test ($process.MainModule.FileName -eq $exe -and !(Test-Path $settings)) "$description, responsive first-run wizard before consent"
+    # NSIS or Explorer may be the parent. Keep a live OS handle before
+    # requesting close. Get-Process alone need not retain an exit code.
+    $handle=$process.SafeHandle
+    if ($handle.IsInvalid -or $handle.IsClosed) { throw 'No process handle for application exit check' }
     if (!$process.CloseMainWindow()) { throw 'Cannot close installed application' }
-    Assert-Exit $process 'close installed application'
+    $exitCode=[InstallerWindow]::WaitForExit($handle)
+    Confirm-Test ($exitCode -eq 0) "close installed application / exit code $exitCode"
+    $process.Dispose()
     Confirm-Test (!(Test-Path $settings)) 'no completed settings without consent'
 }
 
