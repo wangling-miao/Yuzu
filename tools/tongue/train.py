@@ -60,6 +60,7 @@ class Data:
         self.profile = False
         self.paired = False
         self.broad = False
+        self.surround = False
 
     def prepare_flow(self):
         from flow import tracked_anchors
@@ -173,6 +174,9 @@ class Data:
         if self.paired:
             from paired import insert
             insert(self,(pixels,state,actions,weights,marks),rng)
+        if self.surround:
+            from surround import relight
+            pixels=relight(pixels)
         x = norm(pixels)
         count = len(x)
         def uniform(low,high,channels=1):
@@ -220,12 +224,14 @@ def main():
     parser.add_argument("--profile",action="store_true",help="Additional procedural mouth surfaces and teeth")
     parser.add_argument("--paired",action="store_true",help="Projected length pairs and a harder visibility objective")
     parser.add_argument("--broad",action="store_true",help="Include varying blade widths and matched closed-lip negatives")
+    parser.add_argument("--surround",action="store_true",help="Vary peripheral light and contrast independently of visibility")
     args=parser.parse_args()
     if args.broad and not args.paired:
         parser.error("--broad requires --paired")
     if args.paired and (not args.spatial or args.batch<10):
         parser.error("--paired requires --spatial and batch >= 10")
-    assert not args.out.resolve().is_relative_to(Path(__file__).resolve().parents[2])
+    if args.out.resolve().is_relative_to(Path(__file__).resolve().parents[2]):
+        parser.error("Choose a checkpoint directory outside the repository")
     args.out.mkdir(exist_ok=True,parents=True)
     torch.set_num_threads(args.threads)
     torch.manual_seed(args.seed)
@@ -238,6 +244,7 @@ def main():
     data.profile=args.profile
     data.paired=args.paired
     data.broad=args.broad
+    data.surround=args.surround
     if data.broad:
         from broad import register
         data.lines=register(data)
@@ -260,6 +267,7 @@ def main():
     rate=.00115 if args.profile else .002 if args.initial else .0035
     if args.paired and args.initial:
         rate=.00072 if args.broad else .00094
+        if args.surround: rate=.00056
     schedule=torch.optim.lr_scheduler.OneCycleLR(opt,max_lr=rate,total_steps=args.epochs*batches,pct_start=.13)
     best=-1
     print("train",len(data.train),"valid",len(data.val),"parameters",sum(p.numel() for p in model.parameters()))

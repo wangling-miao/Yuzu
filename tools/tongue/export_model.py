@@ -35,12 +35,12 @@ def check_veto(model):
         print("Verified: no positive evidence added; continuous outputs unchanged")
 
 
-def export(source, target, paired=None, broad=None, verifier=None):
+def export(source, target, paired=None, broad=None, verifier=None, save_base=None):
     def read(path):
         return torch.load(path,map_location="cpu",weights_only=True)
     weights=read(source)
-    # The three variants share the same initialization and tensor layout.
-    # Interpolate once at export. Inference uses a single small network.
+    # The weight variants share the same initialization and tensor layout.
+    # Interpolate once at export. Inference uses one regression backbone.
     if paired is not None:
         weights=interpolate(weights,read(paired),.33)
     if broad is not None:
@@ -51,6 +51,11 @@ def export(source, target, paired=None, broad=None, verifier=None):
     else:
         model=Net()
     model.load_state_dict(weights)
+    if save_base is not None:
+        if save_base.resolve().is_relative_to(Path(__file__).resolve().parents[2]):
+            raise ValueError("Choose a checkpoint directory outside the repository")
+        with save_base.open("xb") as stream:
+            torch.save(weights,stream)
     if verifier is not None:
         from verifier import Verifier, Guarded
         state=read(verifier)
@@ -83,5 +88,6 @@ if __name__=="__main__":
     parser.add_argument("--paired",type=Path)
     parser.add_argument("--broad",type=Path)
     parser.add_argument("--verifier",type=Path)
+    parser.add_argument("--save-base",type=Path,help="Save the interpolated backbone for a later training stage")
     p=parser.parse_args()
-    export(p.checkpoint,p.target,p.paired,p.broad,p.verifier)
+    export(p.checkpoint,p.target,p.paired,p.broad,p.verifier,p.save_base)
