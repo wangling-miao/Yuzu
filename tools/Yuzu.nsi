@@ -1,6 +1,10 @@
 ; Yuzu per-user installer. Build with tools/build.ps1 and the pinned NSIS.
 Unicode true
 SetCompressor zlib
+!if "${VERSION}" == "0.2.99"
+  ; Private upgrade fixture only. The actual package always uses zlib.
+  SetCompress off
+!endif
 CRCCheck force
 AllowSkipFiles off
 RequestExecutionLevel user
@@ -225,8 +229,14 @@ Section
   WriteUninstaller "$Txn\new\Uninstall.exe"
   WriteINIStr "$Txn\new\installation.ini" "Yuzu" "Id" "${ID}"
   WriteINIStr "$Txn\new\installation.ini" "Yuzu" "Version" "${VERSION}"
-  FlushINI "$Txn\new\installation.ini"
   IfErrors failedStaging
+  ; WritePrivateProfileString(NULL,NULL,NULL,...) can return zero for a
+  ; successful cache flush. Check the actual staged contents instead.
+  ReadINIStr $0 "$Txn\new\installation.ini" "Yuzu" "Id"
+  ReadINIStr $1 "$Txn\new\installation.ini" "Yuzu" "Version"
+  IfErrors failedStaging
+  StrCmp $0 "${ID}" 0 failedStaging
+  StrCmp $1 "${VERSION}" 0 failedStaging
   !insertmacro EachFiles Publish
   SetOutPath "$INSTDIR"
   ClearErrors

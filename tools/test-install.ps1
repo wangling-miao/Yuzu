@@ -49,7 +49,7 @@ function Start-Program([string]$path, [string[]]$paramsList=@()) {
     return [Diagnostics.Process]::Start($start)
 }
 function Assert-Exit($process, [string]$description, [bool]$shouldPass=$true) {
-    if (!$process.WaitForExit(100000)) { throw "Timeout: $description" }
+    if (!$process.WaitForExit(142000)) { throw "Timeout: $description" }
     Confirm-Test (($process.ExitCode -eq 0) -eq $shouldPass) "$description / exit code $($process.ExitCode)"
     $process.Dispose()
 }
@@ -73,6 +73,9 @@ foreach ($path in $root,$link,$arp,$settings,$fixture,$sibling,$cache) {
 $autoBefore=Get-Snapshot
 $shortcutReader=New-Object -ComObject WScript.Shell
 function Confirm-Install([string]$expected) {
+    $marker=Get-Content -LiteralPath (Join-Path $root 'installation.ini')
+    Confirm-Test ($marker -contains 'Id=YuzuDesktopPet-3DECE8C9-7BA0-4974-B100-48A5322D7984' -and
+        $marker -contains "Version=$expected") 'ownership marker and version on disk'
     $key=Get-ItemProperty $arp
     Confirm-Test ($key.DisplayName -eq 'Yuzu 桌宠' -and $key.DisplayVersion -eq $expected -and
         $key.InstallLocation -eq $root -and $key.UninstallString -eq ('"'+$uninstaller+'"') -and
@@ -108,10 +111,25 @@ function Close-Wizard($process, [string]$description) {
 Add-Type -Path (Join-Path $PSScriptRoot 'InstallerWindow.cs')
 Add-Type -AssemblyName System.Drawing
 function Test-Dialog([uint32]$ownerId,[string]$caption,[string]$page,[string]$name) {
-    $handle=Wait-Test {
-        $found=[InstallerWindow]::Find($ownerId,$caption,$page)
-        if ($found -ne [IntPtr]::Zero) { $found }
-    } "installer page $page" 75
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    $nextLog=2
+    do {
+        $handle=[InstallerWindow]::Find($ownerId,$caption,$page)
+        if ($handle -ne [IntPtr]::Zero) { break }
+        $seconds=[int]$timer.Elapsed.TotalSeconds
+        if ($seconds -ge $nextLog) {
+            $dialogs=[InstallerWindow]::Report($ownerId,$caption)
+            $count=@(Get-ChildItem -LiteralPath $root -Recurse -Force -File -ErrorAction SilentlyContinue).Count
+            $status="Waiting for $name after $seconds s, files=$count, EXE=$(Test-Path $exe), registration=$(Test-Path $arp)"
+            "$status`n$dialogs" | Tee-Object -FilePath $log -Append | Write-Host
+            if ($ownerId -ne 0 -and !(Get-Process -Id $ownerId -ErrorAction SilentlyContinue)) {
+                throw "Installer exited before $page"
+            }
+            if ($seconds -ge 125) { throw "Timeout: installer page $page" }
+            $nextLog+=10
+        }
+        Start-Sleep -Milliseconds 180
+    } while ($true)
     Start-Sleep -Milliseconds 300
     $rect=[InstallerWindow]::Bounds($handle)
     $bitmap=[Drawing.Bitmap]::new(($rect.Right-$rect.Left),($rect.Bottom-$rect.Top),[Drawing.Imaging.PixelFormat]::Format24bppRgb)

@@ -1,0 +1,24 @@
+hwloc/linux: failed to find sysfs cpu topology directory, aborting linux discovery.
+t=0 offered=1 phaseHits=0,0,0,0,0,0,0,0 unwanted=0 workingSet=229MiB
+t=60005 offered=1648 phaseHits=5,5,5,5,5,5,5,5 unwanted=0 workingSet=256MiB
+t=120021 offered=3309 phaseHits=10,10,10,10,10,10,10,10 unwanted=0 workingSet=256MiB
+t=180022 offered=4966 phaseHits=15,15,15,15,15,15,15,15 unwanted=0 workingSet=257MiB
+t=240032 offered=6574 phaseHits=20,20,20,20,20,20,20,20 unwanted=0 workingSet=259MiB
+t=300034 offered=8225 phaseHits=25,25,25,25,25,25,25,25 unwanted=0 workingSet=257MiB
+t=360005 offered=9880 phaseHits=30,30,30,30,30,30,30,30 unwanted=0 workingSet=257MiB
+t=420021 offered=11543 phaseHits=35,35,35,35,35,35,35,35 unwanted=0 workingSet=257MiB
+t=480009 offered=13193 phaseHits=40,40,40,40,40,40,40,40 unwanted=0 workingSet=254MiB
+t=540014 offered=14805 phaseHits=45,45,45,45,45,45,45,45 unwanted=0 workingSet=247MiB
+Face CPU completed=16032, fps=26.7, inference median=10.2ms P95=24.0ms, observed age median=36ms P95=40ms
+Pose CPU completed=7757, fps=12.9, inference median=66.9ms P95=107.7ms, observed age median=108ms P95=180ms
+Palm CPU completed=8221, fps=13.7, inference median=7.8ms P95=25.3ms, observed age median=36ms P95=40ms
+rest 50/50 median=838ms P95=866ms
+left wink + raise 50/50 median=218ms P95=264ms
+both 50/50 median=222ms P95=253ms
+lowered 50/50 median=830ms P95=881ms
+right 50/50 median=225ms P95=261ms
+empty 50/50 median=673ms P95=705ms
+return 50/50 median=54ms P95=72ms
+both 50/50 median=217ms P95=259ms
+duration=600.14s offered=16468 unwanted=0
+PASS generated 640x342 cropped real-time CPU inference, independent face/pose/palm, no camera

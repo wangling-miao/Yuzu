@@ -210,6 +210,7 @@ public partial class App
         Check(opens==3 && releases==2,"previous camera was not released");
         Snapshot((FrameworkElement)w.Content,Path.Combine(output,"camera.png"));
         w.SystemDetails.IsExpanded=true;
+        await Task.Delay(450);
         Page("device-details");
         w.SystemDetails.IsExpanded=false;
         Mark("switch to second synthetic camera, old stream released before the new preview");
@@ -265,6 +266,8 @@ public partial class App
             Check(w.UseCpu.IsVisible && w.FaceDevice.SelectedItem is Backend.NPU && w.BodyDevice.SelectedItem is Backend.CPU,
                 "device choice must be preserved until user retries");
             Page("npu-missing");
+            var cpuBottom=w.UseCpu.TranslatePoint(new Point(0,w.UseCpu.ActualHeight),w);
+            Check(w.UseCpu.IsEnabled && cpuBottom.Y<w.ActualHeight && cpuBottom.Y>0,"CPU retry visible without scrolling");
             Press(w.UseCpu);
             Mark("absent NPU refused by UI, explicitly selected CPU for retry");
         }
@@ -310,9 +313,11 @@ public partial class App
             Volatile.Write(ref stimulus,pattern);
             await Until(()=>matches(w.LastPose),"live "+label,7500);
             await Task.Delay(120);
-            Snapshot(w.Stage,Path.Combine(output,"motion-"+label+".png"));
+            await Until(()=>matches(w.LastPose),"settled "+label,7500);
             var r=w.LastPose;
-            Mark($"{label} jaw={r.Jaw:F2} funnel={r.Lips.Funnel:F2} pucker={r.Lips.Pucker:F2} stretch={r.Lips.Stretch:F2} close={r.Lips.Close:F2}");
+            Check(matches(r),"snapshot "+label);
+            Snapshot(w.Stage,Path.Combine(output,"motion-"+label+".png"));
+            Mark($"{label} screen left/right: shoulder={r.Left.Lift:F3}/{r.Right.Lift:F3} upper={r.Left.Upper:F1}/{r.Right.Upper:F1} blink={r.LeftEye:F2}/{r.RightEye:F2} jaw={r.Jaw:F2} funnel={r.Lips.Funnel:F2} pucker={r.Lips.Pucker:F2} stretch={r.Lips.Stretch:F2} close={r.Lips.Close:F2}");
         }
         await Follow(1,"open",r=>r.Jaw>.58f);
         await Follow(2,"round",r=>r.Lips.Funnel>.48f);
@@ -372,11 +377,11 @@ public partial class App
             "closed range capture",8000);
         w.BlinkDetails.IsExpanded=true;
         await Until(()=>w.BlinkSignals.Text.Contains("原始值") && w.BlinkSignals.Text.Contains("100"),"raw and mapped signals");
+        await Task.Delay(450);
         Page("closed-eyes");
         w.BlinkDetails.IsExpanded=false;
         Mark("separate eye calibration from generated closed eyes reaches both complete weights");
         await Follow(9,"shrug",r=>r.Right.Lift>.069f && Math.Abs(r.Left.Lift)<.012f);
-        Mark($"left shoulder lift {w.LastPose.Right.Lift:F3}, other {w.LastPose.Left.Lift:F3}");
         await Follow(10,"right",r=>r.Left.Upper< -55 && r.LeftEye>.17 && r.RightEye<.08);
         await Follow(8,"restored",r=>Math.Abs(r.Left.Upper+12)<.65f && r.LeftEye<.03 && r.Lips.Max<.03);
         Mark("resolution change, repeated calibration with two elbows and wrists, unilateral shrug, right wink and arm");

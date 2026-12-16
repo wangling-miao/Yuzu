@@ -114,6 +114,7 @@ public partial class Setup : Window
     void UpdateMessage(string message,string detail="")
     {
         Feedback.Visibility=string.IsNullOrWhiteSpace(message)?Visibility.Collapsed:Visibility.Visible;
+        if (Feedback.Visibility==Visibility.Collapsed || step!=2) UseCpu.Visibility=Visibility.Collapsed;
         if(ErrorDetail.Text!=detail) ErrorPanel.IsExpanded=false;
         ErrorDetail.Text=detail;
         ErrorPanel.Visibility=detail.Length>0?Visibility.Visible:Visibility.Collapsed;
@@ -144,6 +145,7 @@ public partial class Setup : Window
             _=>true
         };
         TryDemo.IsEnabled=!preparing && modelOk;
+        UseCpu.IsEnabled=step==2 && Next.IsEnabled;
         foreach (var panel in pages) panel.IsEnabled=!preparing;
         Fetch.IsEnabled=Offline.IsEnabled=!preparing && !Available &&
             (installed.PoseFile!=null || Confirmed);
@@ -335,7 +337,8 @@ public partial class Setup : Window
                 which+"跟踪启动失败";
             UseCpu.Visibility=issue==null && npu?Visibility.Visible:Visibility.Collapsed;
             string hint=ex is TimeoutException?"等待跟踪结果超时。请重试或降低帧率。":
-                npu?"请改用 CPU，或在上一步检查 Intel 驱动。":
+                npu&&!hasNpu?"找不到 Intel NPU。可以用 CPU 继续，或返回上一步检查驱动。":
+                npu?"请改用 CPU，或返回上一步检查 Intel 驱动。":
                 "请检查设备和模型文件后重试。";
             UpdateMessage(issue??hint,raw+Runtime.Detail(ex));
         }

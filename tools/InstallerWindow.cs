@@ -42,6 +42,26 @@ public static class InstallerWindow
         }, IntPtr.Zero);
         return text.ToString();
     }
+    public static string Report(uint pid,string caption)
+    {
+        var text=new StringBuilder();
+        EnumWindows((h, _) => {
+            uint owner;
+            GetWindowThreadProcessId(h,out owner);
+            if ((pid!=0 && pid!=owner) || !IsWindowVisible(h)) return true;
+            var b=new StringBuilder(256);
+            GetClassName(h,b,256);
+            if(b.ToString()!="#32770") return true;
+            GetWindowText(h,b,256);
+            if(pid==0 && !b.ToString().StartsWith(caption,StringComparison.Ordinal)) return true;
+            var button=GetDlgItem(h,1);
+            text.AppendFormat("pid={0} window={1} enabled={2} next={3} title={4}\n", owner,h,
+               IsWindowEnabled(h),button!=IntPtr.Zero && IsWindowEnabled(button),b);
+            text.Append(VisibleText(h));
+            return true;
+        },IntPtr.Zero);
+        return text.ToString();
+    }
     public static IntPtr Find(uint pid,string caption,string page)
     {
         IntPtr found=IntPtr.Zero;
@@ -55,7 +75,8 @@ public static class InstallerWindow
             GetWindowText(h,b,128);
             if(!b.ToString().StartsWith(caption,StringComparison.Ordinal)) return true;
             var button=GetDlgItem(h,1);
-            if(button==IntPtr.Zero || !IsWindowEnabled(button) || !VisibleText(h).Contains(page)) return true;
+            if(!IsWindowEnabled(h) || button==IntPtr.Zero || !IsWindowVisible(button) ||
+               !IsWindowEnabled(button) || !VisibleText(h).Contains(page)) return true;
             found=h;
             return false;
         }, IntPtr.Zero);
@@ -64,7 +85,10 @@ public static class InstallerWindow
     public static void Next(IntPtr hwnd)
     {
         var button=GetDlgItem(hwnd,1);
-        if (button==IntPtr.Zero || !IsWindowEnabled(button) || !PostMessage(button,0xF5,IntPtr.Zero,IntPtr.Zero))
+        // WM_COMMAND, IDOK / BN_CLICKED. BM_CLICK can be lost if the
+        // hosted runner's desktop does not grant activation to this dialog.
+        if (button==IntPtr.Zero || !IsWindowEnabled(hwnd) || !IsWindowVisible(button) ||
+            !IsWindowEnabled(button) || !PostMessage(hwnd,0x111,(IntPtr)1,button))
             throw new InvalidOperationException("Cannot click the setup button");
     }
 }

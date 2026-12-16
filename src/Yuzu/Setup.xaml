@@ -131,7 +131,6 @@
               <ComboBox x:Name="BodyRate" Grid.Row="1" Grid.Column="2" Margin="0,3" AutomationProperties.Name="上半身帧率"/>
             </Grid>
             <TextBlock x:Name="BackendInfo" Style="{StaticResource Copy}" FontSize="13" Margin="0,6,0,0"/>
-            <Button x:Name="UseCpu" Content="用 CPU 继续" Click="RetryCpu" HorizontalAlignment="Left" Margin="0,6,0,0" Padding="12,6" Visibility="Collapsed"/>
           </StackPanel>
           <StackPanel x:Name="Calibrate" Visibility="Collapsed">
             <ComboBox x:Name="LiveChoice" AutomationProperties.Name="跟踪方式" SelectionChanged="ModeChanged" Margin="0,0,0,10"/>
@@ -166,7 +165,10 @@
     </Grid>
     <Border Grid.Row="3" x:Name="Feedback" Margin="0,12,0,0" Background="#14C47C30" CornerRadius="8" Padding="12,8" Visibility="Collapsed">
       <StackPanel>
-        <TextBlock x:Name="Status" TextWrapping="Wrap" FontSize="13"/>
+        <DockPanel>
+          <Button x:Name="UseCpu" Content="用 CPU 继续" Click="RetryCpu" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="12,6" Visibility="Collapsed"/>
+          <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13"/>
+        </DockPanel>
         <Expander x:Name="ErrorPanel" Header="故障详情" Margin="0,4,0,0" Visibility="Collapsed">
           <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="76">
             <TextBlock x:Name="ErrorDetail" TextWrapping="Wrap" Margin="0,4,12,0" FontSize="12"/>
