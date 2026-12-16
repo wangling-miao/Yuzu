@@ -53,8 +53,10 @@
                 <ComboBox x:Name="Face" AutomationProperties.Name="面部设备"/>
               </DockPanel>
               <DockPanel Margin="0,5,0,0" x:Name="TongueRow">
-                <TextBlock Text="舌部 · 试验" VerticalAlignment="Center" Width="98"/>
-                <ComboBox x:Name="Tongue" AutomationProperties.Name="舌部设备"/>
+                <CheckBox x:Name="UseTongue" Content="舌部 · 试验" VerticalAlignment="Center" Width="132"
+                          ToolTip="说话时舌头容易误动，可以关掉舌部跟踪。其他口型会继续跟随。"/>
+                <ComboBox x:Name="Tongue" AutomationProperties.Name="舌部设备"
+                          IsEnabled="{Binding IsChecked,ElementName=UseTongue}"/>
               </DockPanel>
               <TextBlock x:Name="FaceState" Style="{StaticResource About}"/>
             </StackPanel>

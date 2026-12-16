@@ -811,6 +811,27 @@ public partial class App
         await Task.Delay(280);
         Snapshot((FrameworkElement)settings.Content,Path.Combine(output,"tracking-details.png"));
         settings.More.IsExpanded=false;
+        var oldFace=runtime.Prefs;
+        var peerHand=appSession.PalmState;
+        var peerPose=appSession.PoseState;
+        settings.UseTongue.IsChecked=false;
+        Press(settings.ApplyFace);
+        await Until(()=>!settings.Busy && !runtime.Prefs.TrackTongue && appSession.FaceState.Detail==null,
+            "tongue switched off",45000);
+        Check(runtime.Prefs==oldFace with { TrackTongue=false } && !settings.Tongue.IsEnabled &&
+            appSession.FaceState.Ready && appSession==runtime.Session && opens==openAtMenu,
+            "speech still active without tongue model");
+        using(var reloaded=new Runtime(runtime.DataPath))
+            Check(reloaded.Prefs==runtime.Prefs,"tongue disabled after restart");
+        Snapshot((FrameworkElement)settings.Content,Path.Combine(output,"tongue-off.png"));
+        settings.UseTongue.IsChecked=true;
+        Press(settings.ApplyFace);
+        await Until(()=>!settings.Busy && runtime.Prefs.TrackTongue && appSession.FaceState.Detail?.Ready==true,
+            "tongue re-enabled",45000);
+        Check(runtime.Prefs==oldFace && settings.Tongue.IsEnabled && appSession==runtime.Session && opens==openAtMenu &&
+            ReferenceEquals(peerHand,appSession.PalmState) && ReferenceEquals(peerPose,appSession.PoseState),
+            "toggle keeps neutral, peers and camera");
+        Mark("live opt-out and re-enable of experimental tongue, preference persisted, same camera, hand and pose lanes");
         var beforeSensitivity=runtime.Prefs;
         var faceBefore=appSession.FaceState;
         settings.Hand.SelectedItem=Backend.Auto;

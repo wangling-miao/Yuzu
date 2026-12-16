@@ -23,7 +23,6 @@ public partial class DeviceSettings:Window
         var p=host.Prefs;
         HandCard.Visibility=p.NeedsPalm?Visibility.Visible:Visibility.Collapsed;
         PoseCard.Visibility=p.Mode==TrackingMode.Face?Visibility.Collapsed:Visibility.Visible;
-        TongueRow.Visibility=p.TrackTongue?Visibility.Visible:Visibility.Collapsed;
         FingerRow.Visibility=p.UsesFingers?Visibility.Visible:Visibility.Collapsed;
         SetChoices(p);
         SpeechLevel.ItemsSource=DeviceUi.SpeechChoices;
@@ -73,13 +72,15 @@ public partial class DeviceSettings:Window
         DeviceUi.BackendBox(Face,prefs.Face,available:available);
         DeviceUi.BackendBox(Hand,prefs.Hand,available:available);
         DeviceUi.BackendBox(Pose,prefs.Pose,available:available);
+        UseTongue.IsChecked=prefs.TrackTongue;
         DeviceUi.BackendBox(Tongue,prefs.TongueDevice,"跟随面部",available);
         DeviceUi.BackendBox(Finger,prefs.FingerDevice,"跟随手部",available);
         editing=false;
     }
     Preferences Selected()=>runtime.Prefs with {
         Face=DeviceUi.Selected(Face),Pose=DeviceUi.Selected(Pose),Hand=DeviceUi.Selected(Hand),
-        TongueDevice=DeviceUi.Override(Tongue),FingerDevice=DeviceUi.Override(Finger),
+        TrackTongue=UseTongue.IsChecked==true,TongueDevice=DeviceUi.Override(Tongue),
+        FingerDevice=DeviceUi.Override(Finger),
         PoseModel=(PoseVariant)PoseSize.SelectedItem
     };
 
@@ -216,7 +217,8 @@ public partial class DeviceSettings:Window
         await Work("正在试跑所选设备，原设置继续生效…",async ()=>{
             var state=await runtime.ChangeAsync(k,Selected(),cancel.Token);
             operationDetails=string.Join("\n",state.Notes(k));
-            Status.Text=DeviceUi.Changed(k,state,runtime.Session!=null);
+            string toggle=k==Pipeline.Face && !runtime.Prefs.TrackTongue?"舌部跟踪已关闭。":"";
+            Status.Text=toggle+DeviceUi.Changed(k,state,runtime.Session!=null);
         });
     }
     void ChangeSpeech(object sender,RoutedEventArgs e)

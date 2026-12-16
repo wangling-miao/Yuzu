@@ -18,6 +18,8 @@ public sealed class LiveMotion(Func<(Sample? Face,Sample? Body,Sample? Palm)> la
         var (face,body,palm)=latest();
         long now=Now();
         var rig=filter.At(now,face,body,prefs.Zero,prefs.Mirror,prefs.Mode,palm,prefs.Sensitivity);
+        // The first frame at a device boundary may retain an older sample.
+        if(!prefs.TrackTongue) rig=rig with { Tongue=default };
         bool wrist=prefs.Mode==TrackingMode.Wrist;
         return new(now,rig,face,body,palm,wrist?filter.LeftFollowing:filter.LeftRaised,
             wrist?filter.RightFollowing:filter.RightRaised,filter.HandOverFace,

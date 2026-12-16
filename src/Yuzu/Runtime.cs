@@ -86,7 +86,7 @@ internal sealed class Runtime : IDisposable
         if(!before.Usable || !before.Enabled(group))
             throw new InvalidOperationException("请先在设置中启用这项跟踪");
         Preferences Update(Preferences p)=>group switch {
-            Pipeline.Face=>p with { Face=request.Face,TongueDevice=request.TongueDevice },
+            Pipeline.Face=>p with { Face=request.Face,TongueDevice=request.TongueDevice,TrackTongue=request.TrackTongue },
             Pipeline.Palm=>p with { Hand=request.Hand,FingerDevice=request.FingerDevice },
             Pipeline.Pose=>p with { Pose=request.Pose,PoseModel=request.PoseModel },
             _=>throw new ArgumentOutOfRangeException(nameof(group))
