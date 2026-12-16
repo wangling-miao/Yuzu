@@ -28,9 +28,9 @@ class Model:
         self.robot = robot
         self.data = bytearray()
         self.doc = {
-            "asset": {"version":"2.0", "generator":"Yuzu original example builder 1.1.0",
+            "asset": {"version":"2.0", "generator":"Yuzu original example builder 1.1.1",
                       "copyright":"Yuzu project • OpenAI Codex • CC0-1.0",
-                      "extras":{"title":"Orbit" if robot else "Mint","version":"1.1.0",
+                      "extras":{"title":"Orbit" if robot else "Mint","version":"1.1.1",
                                 "license":"https://creativecommons.org/publicdomain/zero/1.0/",
                                 "source":"https://github.com/wangling-miao/Yuzu/blob/main/tools/make_examples.py"}},
             "scene":0, "scenes":[{"nodes":[0]}], "nodes":[], "meshes":[],
@@ -38,6 +38,7 @@ class Model:
         self.ids, self.origins, self.colors = {}, {}, {}
         self.geometry = defaultdict(lambda: [[],[]])
         self.targets = {}
+        self.closed_surfaces = {}
         self.node("Root",None,(0,0,0))
         self.node("Head","Root",(0,-.69,.02))
         for s, side in [(-1,"Right"),(1,"Left")]:
@@ -165,7 +166,12 @@ class Model:
                         "material":self.colors[color]}
                 if self.robot and color=="2A4B61":
                     self.emissive_panel(attrs,vertices,doc["materials"][self.colors[color]])
-                if targets:
+                if (b,color) in self.closed_surfaces:
+                    closed = self.closed_surfaces[b,color]
+                    assert len(targets)==1 and len(closed)==len(vertices)
+                    offsets = [sub(end,start) for start,end in zip(vertices,closed)]
+                    prim["targets"]=[{"POSITION":self.accessor(offsets,bounds=True)}]
+                elif targets:
                     prim["targets"]=[{"POSITION":self.accessor([fn(*p) for p in vertices],bounds=True)}
                                      for fn in targets.values()]
                 mesh["primitives"].append(prim)
@@ -254,12 +260,18 @@ def draw(robot,path):
                 oval(h,"DC755F",(s*.54+i*.048,-.362,.646),(.011,.022,.01),-.55)
         eye="Ocular"+side
         m.node(eye,h,(0,0,0))
-        m.targets[eye]={("blink."+side[0] if robot else "eyeBlink"+side):
-                        lambda x,y,z:(0,-.945*(y+.153),.025)}
         if robot:
+            # An LED strip bends slightly as it closes. The specular dot
+            # retracts inside the visor, leaving a single luminous arc.
+            m.targets[eye]={"blink."+side[0]:
+                            lambda x,y,z:(0,-.941*(y+.153)+.020*((abs(x)-.362)/.128)**2,.012)}
             oval(eye,"80FCF0",(s*.362,-.106,.917),(.128,.192,.047))
             oval(eye,cream,(s*.362-.033,-.053,.962),(.055,.066,.018))
+            m.closed_surfaces[eye,cream]=[(x,-.153,.74) for x,y,z in m.geometry[eye,cream][0]]
         else:
+            # Hide the entire eyeball below the cheek surface at full weight.
+            # The lid has its own target with the same topology as the lashes.
+            m.targets[eye]={"eyeBlink"+side:lambda x,y,z:(0,-.154-y,.755-.48*x*x-z)}
             oval(eye,"FFFAF4",(s*.36,-.137,.756),(.245,.172,.07))
             oval(eye,"15323F",(s*.346,-.139,.796),(.148,.174,.056))
             oval(eye,"188F8F",(s*.346,-.156,.841),(.121,.141,.031))
@@ -270,6 +282,14 @@ def draw(robot,path):
             sweep(eye,ink,[(.133*s,-.122,.816),(.204*s,.084,.887),(.513*s,.121,.851),(.623*s,-.081,.815)],.035,.026,.19,.64)
             sweep(eye,ink,[(.502*s,-.001,.838),(.572*s,-.03,.838),(.627*s,-.024,.815),(.674*s,.027,.814)],.036,.029,.96,.02)
             sweep(eye,ink,[(.61*s,-.053,.812),(.634*s,-.121,.814),(.59*s,-.184,.818),(.565*s,-.208,.811)],.026,.018,.85,.02)
+            closed=eye+"Lid"
+            sweep(closed,ink,[(.125*s,-.128,.834),(.24*s,-.194,.831),(.46*s,-.186,.80),
+                              (.614*s,-.111,.724)],.023,.018,.20,.62)
+            sweep(closed,ink,[(.515*s,-.146,.773),(.56*s,-.153,.755),(.62*s,-.132,.732),
+                              (.656*s,-.077,.695)],.021,.018,.90,.05)
+            sweep(closed,ink,[(.563*s,-.127,.742),(.59*s,-.134,.738),(.626*s,-.135,.732),
+                              (.651*s,-.12,.71)],.014,.012,.83,.03)
+            m.closed_surfaces[eye,ink]=m.geometry.pop((closed,ink))[0]
     if not robot:
         sweep(h,"85302A",[(-.113,1.107,.34),(-.726,.942,.784),(-.613,.426,.828),(-.665,.023,.711)],.176,.109)
         sweep(h,hair,[(-.141,1.141,.385),(-.524,.913,.846),(-.492,.535,.861),(-.64,.237,.837)],.209,.129)

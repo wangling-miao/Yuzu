@@ -104,7 +104,7 @@ Assert-ExitCode
 if ((Get-FileHash "$stage/docs/CC0-1.0.txt" -Algorithm SHA256).Hash -ne 'a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499') {
     throw 'CC0 1.0 legal text is missing or changed'
 }
-foreach ($entry in 'Mint','Orbit','1.1.0','CC0','tools/make_examples.py') {
+foreach ($entry in 'Mint','Orbit','1.1.1','CC0','tools/make_examples.py') {
     if (!(Select-String -SimpleMatch $entry -Path "$stage/docs/EXAMPLES.md")) { throw "Missing example attribution $entry" }
 }
 Write-Host 'PASS CC0 text and both model attributions'

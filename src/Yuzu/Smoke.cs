@@ -116,6 +116,34 @@ public partial class App
         {
             var check=new AvatarCheck(Runtime.Bundled(sampleName));
             var rest=check.Render(Rig.Neutral);
+            // Fixed 480px camera, independent eye regions. A change in
+            // geometry or total silhouette alone cannot prove a closed eye.
+            var closed=check.Render(Rig.Neutral with { LeftEye=1,RightEye=1 });
+            Evidence(closed,sampleName+"-closed");
+            foreach(int cx in new[]{198,282})
+            {
+                (int Color,int Ink) EyeInk(AvatarCheck.Frame frame)
+                {
+                    int color=0,ink=0;
+                    for(int y=204;y<259;y++)
+                    for(int x=cx-24;x<cx+24;x++)
+                    {
+                        int i=4*(x+frame.Bitmap.PixelWidth*y);
+                        var p=frame.Pixels;
+                        if(p[i+3]<240) continue;
+                        int red=p[i+2],green=p[i+1],blue=p[i];
+                        if(green>red+34 && green>=108 && blue>=85) color++;
+                        if(red<105 && red>green+12 && green<80) ink++;
+                    }
+                    return (color,ink);
+                }
+                var opened=EyeInk(rest);
+                var shut=EyeInk(closed);
+                string line=$"{sampleName} eye at {cx} colored pixels {opened.Color} -> {shut.Color}, closed ink={shut.Ink}";
+                Check(sampleName=="Mint"?opened.Color>120 && shut.Color==0 && shut.Ink>48:
+                    opened.Color>450 && shut.Color>24 && shut.Color<opened.Color*.20f,line);
+                Mark(line);
+            }
             var front=DemoMotion.Hand(.025f,.46f,1);
             var cup=DemoMotion.Hand(.06f,-.37f,.48f,1);
             var forward=check.Render(front);
@@ -200,13 +228,42 @@ public partial class App
         await Until(()=>wizard?.IsLoaded==true,"setup launch");
         var w=wizard!;
         Check(!runtime.Prefs.Complete && w.CurrentStep==0 && runtime.Session==null && opens==0,"privacy gate");
-        void Page(string name)
+        RenderTargetBitmap Page(string name)
         {
             var view=(FrameworkElement)w.Content;
             view.UpdateLayout();
             var point=w.Next.TranslatePoint(new Point(w.Next.ActualWidth,w.Next.ActualHeight),view);
             Check(point.X<=view.ActualWidth && point.Y<=view.ActualHeight,"navigation clipped on "+name);
-            Snapshot(view,Path.Combine(output,name+".png"));
+            return Snapshot(view,Path.Combine(output,name+".png"));
+        }
+        void CheckDetailRows(RenderTargetBitmap image,TextBlock label,int lines)
+        {
+            // Read from the actual whole-page PNG buffer. A child can have a
+            // valid layout rectangle while its parent is still clipping it.
+            var origin=label.TranslatePoint(new Point(0,0),(FrameworkElement)w.Content);
+            var pitch=(int)Math.Round(label.LineHeight);
+            var width=Math.Min((int)label.ActualWidth,240);
+            var top=(int)Math.Round(origin.Y);
+            var x=(int)Math.Round(origin.X);
+            Check(label.IsVisible && label.Text.Split('\n').Length==lines && width>=140 && pitch>12 &&
+                x>=0 && top>=0 && x+width<=image.PixelWidth && top+pitch*lines<=image.PixelHeight,"bounds for "+label.Name);
+            var hits=new List<int>();
+            for(int row=0;row<lines;row++)
+            {
+                var rect=new Int32Rect(x,top+row*pitch+2,width,pitch-4);
+                var buffer=new byte[rect.Width*rect.Height*4];
+                image.CopyPixels(rect,buffer,rect.Width*4,0);
+                // Both themes have a uniform panel background. Contrast
+                // against its median also ignores a thin divider at the edge.
+                var values=new int[buffer.Length/4];
+                for(int j=0;j<values.Length;j++) values[j]=(buffer[j*4]+2*buffer[j*4+1]+buffer[j*4+2])/4;
+                Array.Sort(values);
+                int baseline=values[values.Length/2];
+                int ink=values.Count(v=>Math.Abs(v-baseline)>68);
+                Check(ink>=95,$"clipped {label.Name} row {row+1} pixels={ink}");
+                hits.Add(ink);
+            }
+            Mark($"{label.Name} visible pixels per line {string.Join('/',hits)}");
         }
         Page("setup");
         Mark("first launch wizard, privacy gate and packaged asset");
@@ -525,19 +582,26 @@ public partial class App
         bool DetailsVisible()
         {
             var point=w.LaneRates.TranslatePoint(new Point(0,w.LaneRates.ActualHeight),w.Scroller);
-            return point.Y<=w.Scroller.ActualHeight+2 && point.Y>w.LaneRates.ActualHeight;
+            var top=w.BlinkSignals.TranslatePoint(new Point(),w.Scroller);
+            return w.BlinkDetails.IsExpanded && w.LaneRates.IsVisible && top.Y>=0 &&
+                w.LaneRates.ActualHeight>=w.LaneRates.LineHeight*3-1 &&
+                point.Y<=w.Scroller.ActualHeight+2 && point.Y>w.LaneRates.ActualHeight;
         }
+        // Let the Fluent expander finish its reveal before reading pixels.
+        await Task.Delay(650);
         await Until(()=>w.LaneRates.Text.Contains("手掌") && !w.LaneRates.Text.Contains("测量中") &&
             w.LaneRates.Text.Contains("帧/秒") && w.FinalState.Text.Contains("双手跟随中") &&
             w.LastPose.Left.Target.Weight>.86f && w.LastPose.Right.Target.Weight>.86f &&
             DetailsVisible(),"rates visible while both hands follow",7500);
         Mark($"expanded details, both wrists still tracked or reacquired after snapshot in {detailsTimer.ElapsedMilliseconds} ms");
         Mark("observed wrist throughput on synthetic input "+w.LaneRates.Text.Replace("\n"," | "));
-        Page("wrist-rates");
+        var rateShot=Page("wrist-rates");
+        CheckDetailRows(rateShot,w.BlinkSignals,2);
+        CheckDetailRows(rateShot,w.LaneRates,3);
         w.BlinkDetails.IsExpanded=false;
         await Follow(7,"wrist-absent",r=>runtime.Session?.Face?.Data.Seen==false && r.Left.Target.Weight<.01f && r.Right.Target.Weight<.01f);
         await Until(()=>w.FinalState.Text.Contains("请面向镜头") && !w.MouthState.Text.Contains("请面向镜头") &&
-            !w.MouthState.Text.Contains('%') && !w.FinalState.Text.Contains("跟随中"),"single recovery prompt, no stale expression scores");
+            w.MouthState.Text.Length==0 && !w.FinalState.Text.Contains("把手抬到") && !w.FinalState.Text.Contains("跟随中"),"single recovery prompt, no stale expression scores");
         Page("wrist-out-of-view");
         Mark("real CPU generated crop, continuous wrist, approach chin, face cover, reflection, release and both");
         // Reframe the same synthetic input to include both elbows and wrists.
@@ -568,8 +632,10 @@ public partial class App
             "closed range capture",8000);
         w.BlinkDetails.IsExpanded=true;
         await Until(()=>w.BlinkSignals.Text.Contains("原始值") && w.BlinkSignals.Text.Contains("100"),"raw and mapped signals");
-        await Task.Delay(450);
-        Page("closed-eyes");
+        await Task.Delay(650);
+        var eyeShot=Page("closed-eyes");
+        CheckDetailRows(eyeShot,w.BlinkSignals,2);
+        CheckDetailRows(eyeShot,w.LaneRates,2);
         w.BlinkDetails.IsExpanded=false;
         Mark("separate eye calibration from generated closed eyes reaches both complete weights");
         await Follow(9,"shrug",r=>r.Right.Lift>.069f && Math.Abs(r.Left.Lift)<.012f);

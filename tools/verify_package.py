@@ -36,7 +36,7 @@ def sample(name, raw):
     size = struct.unpack_from("<I", raw, 12)[0]
     doc = json.loads(raw[20:20+size])
     meta = doc["asset"]["extras"]
-    check(meta["title"] == Path(name).stem and meta["version"] == "1.1.0", name)
+    check(meta["title"] == Path(name).stem and meta["version"] == "1.1.1", name)
     check(meta["license"] == "https://creativecommons.org/publicdomain/zero/1.0/" and
           meta["source"].endswith("/tools/make_examples.py"), "missing provenance")
     channels = {k for m in doc["meshes"] for k in m.get("extras", {}).get("targetNames", [])}
@@ -49,7 +49,7 @@ def sample(name, raw):
         check(not doc.get("images") and {"jawOpen", "mouthSmile", "eyeBlinkLeft", "eyeBlinkRight",
               "mouthStretchLeft", "mouthStretchRight"} <= channels, name)
     check(not any("uri" in v for k in ("buffers", "images") for v in doc.get(k, [])), name)
-    print(f"PASS {name} {len(raw)} bytes, {len(channels)} morph names, version 1.1.0, CC0")
+    print(f"PASS {name} {len(raw)} bytes, {len(channels)} morph names, version 1.1.1, CC0")
 
 
 def verify(path, expected=None):

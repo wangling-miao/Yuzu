@@ -582,7 +582,7 @@ public partial class Setup : Window
                 complete?(step==4 && choice.Zero.ElbowsCalibrated?"手臂已校准":"双臂已入镜"):
                 "请让双肘和手腕入镜";
             info+=$"\n上半身　{s.PoseState.Actual}　·　{status}";
-            if(Near) info+="\n"+(step==3?"校准时请放下手":hands);
+            if(Near) info+="\n"+(step==3?"校准时请放下手":(face && missing==0 || left || right)?hands:"");
             else info+=$"\n手肘 {elbows} / 2    手腕 {wrists} / 2"+(!complete?"    近景可选手腕跟随":"");
         }
         string timings=$"面部 {f?.Milliseconds:0.0} ms"+(FaceOnly?"":$"　上半身 {p?.Milliseconds:0.0} ms")+
@@ -619,7 +619,7 @@ public partial class Setup : Window
             }
             var lips=pose.Lips;
             MouthState.Text=handOcclusion?"移开手掌后，表情会继续跟随":expressions?$"口型    张嘴 {pose.Jaw:P0}    圆唇 {lips.Funnel:P0}    噘嘴 {lips.Pucker:P0}\n"+
-                $"拉伸嘴角 {lips.Stretch:P0}    闭唇 {lips.Close:P0}    微笑 {pose.Smile:P0}":"看清嘴唇后恢复口型";
+                $"拉伸嘴角 {lips.Stretch:P0}    闭唇 {lips.Close:P0}    微笑 {pose.Smile:P0}":"";
         }
         if (calibration==null || step!=3) return;
         var result=calibration.Add(f,p,now);

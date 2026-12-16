@@ -16,7 +16,7 @@ or private service is required to build or use Yuzu.
 
 Separate works and notices
 
-* Mint.glb and Orbit.glb, Yuzu project, version 1.1.0. CC0 1.0 Universal.
+* Mint.glb and Orbit.glb, Yuzu project, version 1.1.1. CC0 1.0 Universal.
   See docs/EXAMPLES.md and docs/CC0-1.0.txt. No third-party characters,
   imported user files or camera recordings are distributed.
 * Face Landmarker input index table adapted from MediaPipe,
