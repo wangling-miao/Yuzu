@@ -13,8 +13,46 @@ internal static class TongueTests
     static Observation Face(TongueInput input)=>new() { Present=1,Confidence=.98f,Nose=new(320,150,1),
         Geometry=new(new(320,220,1),140,default,default), Tongue=input };
 
+    static void LipOcclusion()
+    {
+        var baseline=new Neutral(ChinDrop:.5f,Lips:new(0,0,0,0,0,0,.58f,.02f),
+            Mouth:new(.007f,.018f,.002f,.003f,true));
+        var track=new Smoother();
+        long clock=0;
+        Rig Next(float gap,float jaw,float raw,float chin,TongueInput tongue,bool seal=false)
+        {
+            var input=Face(tongue);
+            input.Jaw=jaw;
+            input.Lips=new(0,0,0,0,0,seal?1:0,.58f,gap);
+            input.Metrics=new(raw,gap*.97f,gap*.97f,89,0,1);
+            input.Geometry=input.Geometry with { Chin=new(320,150+140*chin,1) };
+            Rig r=default;
+            for(int i=0;i<8;i++)
+            {
+                clock+=33;
+                r=track.At(clock,new(input,clock),null,baseline,false,TrackingMode.Face);
+            }
+            return r;
+        }
+        var rest=Next(.126f,.31f,.01f,.505f,default);
+        var down=new TongueInput(.998f,.85f,0,-.8f);
+        var covered=Next(.31f,.89f,.019f,.511f,down);
+        Require(rest.Jaw>.3f && covered.Tongue.Vertical<-.5f &&
+            Math.Abs(covered.Jaw-rest.Jaw)<.14f,"lower lip followed tongue");
+        var open=Next(.31f,.89f,.44f,.60f,down);
+        Require(open.Jaw>covered.Jaw+.24f,"visible jaw motion suppressed");
+        var pressed=Next(.02f,0,0,.5f,down,true);
+        Require(pressed.Jaw<.015f && pressed.Lips.Close>.7f,"press not respected");
+        for(int i=0;i<10;i++) track.At(clock+=33,null,null,baseline,false,TrackingMode.Face);
+        var resumed=Next(.079f,.17f,.013f,.503f,down);
+        track=new();
+        var fresh=Next(.079f,.17f,.013f,.503f,down);
+        Require(Math.Abs(fresh.Jaw-resumed.Jaw)<.02f && fresh.Jaw>.04f,"stale mouth reference after loss");
+    }
+
     public static void Run(string folder)
     {
+        LipOcclusion();
         var f=Face(default);
         f.Jaw=f.Smile=f.BlinkLeft=1;
         f.Lips=new(1,1,1,1,1,1,.43f,.25f);

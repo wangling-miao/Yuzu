@@ -9,7 +9,8 @@ static class Synthetic
     public static VideoFrame Draw(float lift=0, float shut=0, float jaw=0, float roll=0, float? leftBlink=null, float? rightBlink=null,
                                   float mouthWidth=1, float compression=0,float smile=0, int height=480,
                                   float rightLift=0,float shrug=0,int nearHands=0,int palmOffset=164,int wristY=170,float nod=0,bool foreground=false,float handScale=1,float turn=0,
-                                  float handRoll=0,float curl=0,bool glasses=false,float glint=0,float exposure=1)
+                                  float handRoll=0,float curl=0,bool glasses=false,float glint=0,float exposure=1,
+                                  float tongue=0,float tongueX=0,float tongueUp=0,bool obstruct=false)
     {
         var f=new VideoFrame(640,height,Environment.TickCount64);
         var pixels=f.Bytes;
@@ -164,6 +165,36 @@ static class Synthetic
         if(smile>0)
             for(int s=-1;s<=1;s+=2)
                 Face(s*23*mouthWidth,44+jaw*4-smile*2,12*mouthWidth,2.7,0x6c2f2f,-s*.57*smile,.22);
+        if(tongue>0)
+        {
+            // Independent analytic fixture: curved centreline, depth-scaled
+            // elliptical rings, central groove, cast shadow and a glint.
+            // Mouth shape and eyes can be modulated without changing the path.
+            double l=Math.Clamp(tongue,0,1);
+            double x0=0,y0=47+jaw*7;
+            double x1=tongueX*l*39,y1=y0+l*(14-tongueUp*24);
+            double theta=Math.Atan2(y1-y0,x1-x0),reach=double.Hypot(x1-x0,y1-y0);
+            double w=(8+5*l)*mouthWidth,h=Math.Clamp(.23*reach,4,7);
+            for(int i=0;i<=14;i++)
+            {
+                double u=i/14.0;
+                double arch=Math.Sin(u*Math.PI);
+                double px=x0+u*(x1-x0),py=y0+u*(y1-y0)-arch*3.5;
+                double r=w*(1+arch*.11-u*.09);
+                Face(px,py+.9,h+1.6,r+1,0x772f3c,theta,.22,.4);
+            }
+            for(int i=0;i<=14;i++)
+            {
+                double u=i/14.0;
+                double arch=Math.Sin(u*Math.PI);
+                double px=x0+u*(x1-x0),py=y0+u*(y1-y0)-arch*3.5;
+                double r=w*(1+arch*.11-u*.09);
+                Face(px,py,h,r,0xdf7384,theta,.56,.44);
+                if(i<12) Face(px,py,h,1.85,0xaf515b,theta,.27,.91);
+            }
+            Face(x1-3.6,y1-2,3.8,1.75,0xffb5b9,theta-.4,.1,.82);
+        }
+        if(obstruct) Face(0,57,29,30,0xc63333,-.2,.3);
         if(foreground) DrawPalms();
         if(exposure!=1)
             for(int i=0;i<f.ByteCount;i+=4)

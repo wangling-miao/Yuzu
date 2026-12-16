@@ -391,6 +391,11 @@ if(args is ["--detail-rig",var detailFolder])
     finally { Directory.Delete(scratch,true); }
     return;
 }
+if(args is ["--tongue-path",var faceFolder,var tongueFile,var target])
+{
+    TonguePath.Run(faceFolder,tongueFile,Enum.Parse<Backend>(target));
+    return;
+}
 if(args is ["--tongue-assay",var tongueModel,var cacheDir,var split,var assayDevice])
 {
     TongueAssay.Run(tongueModel,cacheDir,split,assayDevice);
@@ -494,6 +499,7 @@ try
     await CheckInstall(args[0],tmp);
     CheckCpu(args[0],args[1]);
     DetailInference.Run(args[0],Backend.CPU);
+    TonguePath.Run(args[0],Path.Combine(args[0],"tongue-v1.onnx"),Backend.CPU,false);
 }
 finally { Directory.Delete(tmp,true); }
 

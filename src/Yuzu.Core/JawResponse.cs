@@ -82,23 +82,65 @@ internal sealed class JawResponse
         return new(strength,enter,evidence>=.64f && lips.Close<.78f,clear);
     }
 
+    // The lower lip can be hidden by a tongue. The fitted lip ring may
+    // then follow the tip. Give a change in aperture less leverage until
+    // confirmed by movement of the jaw score or of the lower face. The
+    // tongue channel never supplies an opening, only measurement quality.
+    bool clearReference;
+    float priorJaw,priorDrop,priorWeight;
+    float ReliableOpening(Observation f,Neutral zero,LipPose lips,float weight)
+    {
+        float raw=f.Metrics.RawJaw;
+        float drop=f.Geometry.Chin.Visible && f.Nose.Visible && f.Geometry.FaceWidth>=30?
+            f.Geometry.Chin.Distance(f.Nose)/f.Geometry.FaceWidth:0;
+        if(!(raw is >=0 and <=1 && f.Metrics.EyeSpanPixels>=8 && drop is >=.15f and <1))
+        {
+            clearReference=false;
+            return weight;
+        }
+        var evidence=TongueTracker.Decode(f.Tongue,.79f);
+        if(evidence.Out<.05f)
+        {
+            clearReference=true;
+            priorJaw=raw;
+            priorDrop=drop;
+            priorWeight=weight;
+            return weight;
+        }
+        if(lips.Close>.35f || weight<=0) return weight;
+        float anchor=clearReference?priorWeight:0;
+        float jaw=raw-(clearReference?priorJaw:zero.Mouth.RawJaw);
+        float chin=drop-(clearReference?priorDrop:zero.ChinDrop);
+        float direction=Math.Sign(weight-anchor);
+        float support=Math.Max(0,direction*jaw-.022f)*1.9f+
+                      Math.Max(0,direction*chin-.014f)*4.1f;
+        // A tongue may already be out on acquisition. Do not reuse a stale
+        // pre-loss pose or assume the user's current jaw is closed.
+        float response=clearReference?.13f:.54f;
+        float movement=Math.Abs(weight-anchor);
+        float ceiling=(clearReference?.018f:0)+response*movement+support;
+        float reliable=anchor+direction*Math.Min(ceiling,movement);
+        float obscured=U((f.Tongue.Score-.79f)/.14f)*U(evidence.Out/.27f);
+        return U(float.Lerp(weight,reliable,obscured));
+    }
+
     internal float Step(float previous,float dt,Sample? face,Neutral zero,LipPose lips,
                         MouthSensitivity sensitivity,bool changed)
     {
         if(face==null || !face.Data.Seen || changed || face.Time<stamp)
         {
-            pending=active=false;
+            pending=active=clearReference=false;
             requested=0;
             if(changed) { stamp=-1; return 0; }
         }
         else if(face.Time!=stamp)
         {
-            if(face.Time-stamp>260) pending=active=false;
+            if(face.Time-stamp>260) pending=active=clearReference=false;
             stamp=face.Time;
             var x=Read(face.Data,zero,lips,sensitivity);
             active=(active && x.Stay) || (x.Enter && (pending || x.Clear));
             pending=x.Enter;
-            requested=active?x.Weight:0;
+            requested=ReliableOpening(face.Data,zero,lips,active?x.Weight:0);
         }
         float distance=requested-previous;
         float tau=face==null?58:distance>0?
