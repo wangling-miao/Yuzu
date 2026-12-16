@@ -35,6 +35,15 @@ public sealed class ReleaseChecker(HttpClient client,TimeSpan? timeout=null)
     {
         version=null;
         if(tag.StartsWith('v')) tag=tag[1..];
+        int build=tag.IndexOf('+');
+        if(build>=0)
+        {
+            // Stable SemVer build metadata has no precedence. Keep it in
+            // the canonical GitHub URL, never accept path or URI syntax.
+            if(tag[(build+1)..].Split('.').Any(part=>part.Length==0 ||
+                part.Any(c=>!char.IsAsciiLetterOrDigit(c) && c!='-'))) return false;
+            tag=tag[..build];
+        }
         string[] s=tag.Split('.');
         if(s.Length!=3 || s.Any(x=>x.Length==0 || x.Length>1 && x[0]=='0' ||
             !int.TryParse(x,NumberStyles.None,CultureInfo.InvariantCulture,out _) ||
@@ -69,7 +78,8 @@ public sealed class ReleaseChecker(HttpClient client,TimeSpan? timeout=null)
                !data.TryGetProperty("prerelease",out var pre) || !data.TryGetProperty("tag_name",out var name) ||
                name.ValueKind!=JsonValueKind.String || name.GetString() is not {Length:>0 and <=40} tag)
                 return new(ReleaseStatus.Invalid);
-            if(draft.ValueKind==JsonValueKind.True || pre.ValueKind==JsonValueKind.True || tag.Contains('-'))
+            if(draft.ValueKind==JsonValueKind.True || pre.ValueKind==JsonValueKind.True ||
+               tag.Split('+',2)[0].Contains('-'))
                 return new(ReleaseStatus.Unstable);
             if(draft.ValueKind!=JsonValueKind.False || pre.ValueKind!=JsonValueKind.False ||
                !TryStable(tag,out var latest)) return new(ReleaseStatus.Invalid);

@@ -41,11 +41,12 @@ static class ReleaseTests
                 throw new InvalidOperationException($"Update expected {expected}, got {result}");
         }
         Task Check(string json,ReleaseStatus status)=>Expect(status,_=>Task.FromResult(Reply(json)));
-        foreach(var s in new[]{"v0.4.10","0.10.0","v1.0.0"}) await Check(Json(s),ReleaseStatus.Available);
-        foreach(var s in new[]{"v0.4.2","0.4.1","v0.3.99"}) await Check(Json(s),ReleaseStatus.Current);
-        foreach(var s in new[]{Json("v1.0.0-rc.1"),Json("v1.0.0",true),Json("v1.0.0",false,true)})
+        foreach(var s in new[]{"v0.4.10","0.10.0","v1.0.0","v0.4.10+win-x64.002"}) await Check(Json(s),ReleaseStatus.Available);
+        foreach(var s in new[]{"v0.4.2","0.4.1","v0.3.99","0.4.2+rebuild.2"}) await Check(Json(s),ReleaseStatus.Current);
+        foreach(var s in new[]{Json("v1.0.0-rc.1"),Json("v1.0.0-preview+win-x64"),Json("v1.0.0",true),Json("v1.0.0",false,true)})
             await Check(s,ReleaseStatus.Unstable);
         foreach(var s in new[]{"{","[]","{}",Json("v0.4"),Json("v0.4.0009"),Json("v0.4.10/quit"),
+            Json("v0.4.10+"),Json("v0.4.10+win..x64"),Json("v1.2.3+win/other"),Json("v1.2.3+meta?x"),
             Json("v0.4.10",link:"https://github.com.other.invalid/download"),Json("v0.4.10",link:"file:///x"),
             new string(' ',256*1024+1)}) await Check(s,ReleaseStatus.Invalid);
         await Expect(ReleaseStatus.Limited,_=>Task.FromResult(Reply("",HttpStatusCode.TooManyRequests)));
