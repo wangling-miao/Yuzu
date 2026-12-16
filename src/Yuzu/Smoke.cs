@@ -25,7 +25,8 @@ public partial class App
             var timer=Stopwatch.StartNew();
             while(!ready() && timer.ElapsedMilliseconds<ms) await Task.Delay(40);
             Check(ready(),step+" / "+wizard?.CurrentError+" / "+wizard?.CalibrationInfo.Text+" / "+wizard?.Tracking.Text+
-                $" / {wizard?.FinalState.Text} / {wizard?.CalibrationState} bridges={wizard?.BridgeSteps} left={wizard?.LastPose.Left.Target.Weight:F2} right={wizard?.LastPose.Right.Target.Weight:F2} rightXY={wizard?.LastPose.Right.Target.Position}");
+                $" / {wizard?.FinalState.Text} / {wizard?.CalibrationState} bridges={wizard?.BridgeSteps} left={wizard?.LastPose.Left.Target.Weight:F2} right={wizard?.LastPose.Right.Target.Weight:F2} rightXY={wizard?.LastPose.Right.Target.Position}"+
+                $" tongue score={runtime.Session?.Face?.Data.Tongue.Score:F4} applied={wizard?.LastPose.Tongue}");
         }
         static void Press(Button b)
         {

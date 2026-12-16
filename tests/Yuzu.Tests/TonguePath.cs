@@ -128,6 +128,33 @@ internal static class TonguePath
                     $"band={last.Metrics.InnerBand:F3} width={last.Lips.Width:F3} chin={(last.Geometry.Chin.Y-last.Nose.Y)/last.Geometry.FaceWidth-neutral.ChinDrop:F3}");
             }
         }
+        // Starting from speech at full excursion is different from sweeping
+        // through the same endpoint while already latched. Reproduce the
+        // packaged setup window's exact pixels and nominal exposure interval.
+        foreach(var (name,x,y) in new[]{("right",1,0),("left",-1,0),("down",0,-1),("up",0,1)})
+        {
+            var plain=new Smoother();
+            var mirrored=new Smoother();
+            using var quiet=Synthetic.Draw(jaw:.06f);
+            using var full=Synthetic.Draw(jaw:.44f,tongue:1,tongueX:x,tongueUp:y);
+            TonguePose a=default,b=default;
+            Observation raw=default;
+            int start=-1;
+            for(int i=-4;i<7;i++)
+            {
+                raw=model.Infer(i<0?quiet:full);
+                long time=(i+5)*65;
+                var sample=new Sample(raw,time);
+                a=plain.At(time,sample,null,neutral,false,TrackingMode.Raise).Tongue;
+                b=mirrored.At(time,sample,null,neutral,true,TrackingMode.Raise).Tongue;
+                if(i<0) Check(a==default && b==default,"quiet speech before direct start");
+                if(i>=0 && start<0 && a.Out>=.1f) start=i*65;
+                Check(a.Reflect()==b,"direct exposure mirror");
+            }
+            Console.WriteLine($"Direct {name} P={raw.Tongue.Score:F4} start={start} ms applied {a.Out:F3}/{a.Horizontal:F3}/{a.Vertical:F3}");
+            Check(start is >=65 and <=195 && a.Out>.35f && x*a.Horizontal+y*a.Vertical>.16f,
+                "direct onset from speech "+name);
+        }
         Check(processed>images*.85,"mouth localization");
         elapsed.Sort();
         Console.WriteLine($"Processed mouth crops {processed}/{images} p50={elapsed[images/2]:0.00} p95={elapsed[images*95/100]:0.00} ms");
