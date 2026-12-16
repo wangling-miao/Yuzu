@@ -419,6 +419,21 @@ if(args is ["--check-winml",var winmlPackage])
     Console.WriteLine("PASS Windows ML NuGet archive, three x64 runtimes and both notices; no DLL was loaded");
     return;
 }
+if(args is ["--observe-static",var staticDir,var width,var height,var mode])
+{
+    DetailInference.ReadStatic(staticDir,int.Parse(width),int.Parse(height),mode=="hands");
+    return;
+}
+if(args is ["--seven",var sevenDir,var backend,var cycles])
+{
+    DetailInference.Run(sevenDir,Enum.Parse<Backend>(backend),int.Parse(cycles));
+    return;
+}
+if(args is ["--calibration"])
+{
+    await RecalibrationTests.Run();
+    return;
+}
 if(args is ["--devices"])
 {
     await DeviceTests.Run();
@@ -474,9 +489,11 @@ try
     Integration.Variants(args[1],tmp);
     await ReleaseTests.Run();
     await DeviceTests.Run();
+    await RecalibrationTests.Run();
     await CheckSession(args[0]);
     await CheckInstall(args[0],tmp);
     CheckCpu(args[0],args[1]);
+    DetailInference.Run(args[0],Backend.CPU);
 }
 finally { Directory.Delete(tmp,true); }
 
