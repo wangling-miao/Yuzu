@@ -433,7 +433,7 @@ public partial class App
         }
         await Until(Calibrated,"calibration");
         Mark($"first calibration in {calibrationTimer.ElapsedMilliseconds} ms");
-        await Until(()=>w.FinalState.Text.Contains("CPU") && w.MouthState.Text.Contains("口型"),"live device and mouth indicators");
+        await Until(()=>w.FinalState.Text.Contains("CPU") && w.MouthState.Text.Contains("张嘴") && w.MouthState.Text.Contains('%'),"live device and mouth indicators");
         await Until(()=>w.LastPose.Smile<.03f && w.LastPose.Lips.Max<.02f,"settled face after first calibration");
         Snapshot((FrameworkElement)w.Content,Path.Combine(output,"tracking-cropped.png"));
         Mark("synthetic camera -> both actual OpenVINO CPU pipelines -> calibration");
@@ -446,6 +446,10 @@ public partial class App
             var r=w.LastPose;
             Check(matches(r),"snapshot "+label);
             Snapshot(w.Stage,Path.Combine(output,"motion-"+label+".png"));
+            if(label.StartsWith("wrist-",StringComparison.Ordinal))
+                Mark($"{label} wrist X/Y/Z, cup, weight (screen R / screen L) "+
+                    $"{r.Right.Target.Position.X:F2}/{r.Right.Target.Position.Y:F2}/{r.Right.Target.Forward:F2} {r.Right.Target.Cup:F2} {r.Right.Target.Weight:F2} | "+
+                    $"{r.Left.Target.Position.X:F2}/{r.Left.Target.Position.Y:F2}/{r.Left.Target.Forward:F2} {r.Left.Target.Cup:F2} {r.Left.Target.Weight:F2}");
             Mark($"{label} screen left/right: shoulder={r.Left.Lift:F3}/{r.Right.Lift:F3} upper={r.Left.Upper:F1}/{r.Right.Upper:F1} blink={r.LeftEye:F2}/{r.RightEye:F2} jaw={r.Jaw:F2} funnel={r.Lips.Funnel:F2} pucker={r.Lips.Pucker:F2} stretch={r.Lips.Stretch:F2} close={r.Lips.Close:F2}");
         }
         await Follow(1,"open",r=>r.Jaw>.58f);
@@ -505,13 +509,27 @@ public partial class App
         await Follow(0,"wrist-release",r=>r.Left.Target.Weight<.01f && r.Right.Target.Weight<.01f);
         await Follow(11,"wrist-both",r=>r.Left.Target.Weight>.86f && r.Right.Target.Weight>.86f);
         Page("wrist-both");
+        // WPF software screenshots can block the UI thread. Continue receiving
+        // actual frames and require both the status and the mesh to recover.
+        var detailsTimer=Stopwatch.StartNew();
         w.BlinkDetails.IsExpanded=true;
+        bool DetailsVisible()
+        {
+            var point=w.LaneRates.TranslatePoint(new Point(0,w.LaneRates.ActualHeight),w.Scroller);
+            return point.Y<=w.Scroller.ActualHeight+2 && point.Y>w.LaneRates.ActualHeight;
+        }
         await Until(()=>w.LaneRates.Text.Contains("手掌") && !w.LaneRates.Text.Contains("测量中") &&
-            w.LaneRates.Text.Contains("帧/秒"),"all inference completion rates");
+            w.LaneRates.Text.Contains("帧/秒") && w.FinalState.Text.Contains("双手跟随中") &&
+            w.LastPose.Left.Target.Weight>.86f && w.LastPose.Right.Target.Weight>.86f &&
+            DetailsVisible(),"rates visible while both hands follow",7500);
+        Mark($"expanded details, both wrists still tracked or reacquired after snapshot in {detailsTimer.ElapsedMilliseconds} ms");
         Mark("observed wrist throughput on synthetic input "+w.LaneRates.Text.Replace("\n"," | "));
         Page("wrist-rates");
         w.BlinkDetails.IsExpanded=false;
         await Follow(7,"wrist-absent",r=>runtime.Session?.Face?.Data.Seen==false && r.Left.Target.Weight<.01f && r.Right.Target.Weight<.01f);
+        await Until(()=>w.FinalState.Text.Contains("请面向镜头") && !w.MouthState.Text.Contains("请面向镜头") &&
+            !w.MouthState.Text.Contains('%') && !w.FinalState.Text.Contains("跟随中"),"single recovery prompt, no stale expression scores");
+        Page("wrist-out-of-view");
         Mark("real CPU generated crop, continuous wrist, approach chin, face cover, reflection, release and both");
         // Reframe the same synthetic input to include both elbows and wrists.
         // Go back through the real controls and calibrate a second time.
@@ -531,7 +549,7 @@ public partial class App
         await Until(Calibrated,"full arm calibration");
         Mark($"full arm recalibration in {calibrationTimer.ElapsedMilliseconds} ms");
         await Until(()=>w.FinalState.Text.Contains("手臂已校准") && w.FinalState.Text.Contains("CPU") &&
-            w.MouthState.Text.Contains("口型") && w.LastPose.Lips.Max<.02f && w.LastPose.Smile<.03f,
+            w.MouthState.Text.Contains("张嘴") && w.MouthState.Text.Contains('%') && w.LastPose.Lips.Max<.02f && w.LastPose.Smile<.03f,
             "both elbows calibrated and face at rest");
         Snapshot((FrameworkElement)w.Content,Path.Combine(output,"tracking.png"));
         Press(w.CalibrateBlink);

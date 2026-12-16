@@ -57,6 +57,9 @@ public partial class Setup : Window
         SelectCharacter(Runtime.ModelPath(choice));
         ShowPage(0);
         tick.Tick+=OnTick;
+        BlinkDetails.Expanded+=(_,_)=>Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{
+            if(!disposed && BlinkDetails.IsExpanded) BlinkDetails.BringIntoView();
+        }));
         Loaded+=(_,_)=>tick.Start();
         Closed+=(_,_)=>{
             disposed=true; tick.Stop(); cancel.Cancel(); DropPreview();
@@ -513,10 +516,14 @@ public partial class Setup : Window
     }
     void OnTick(object? sender,EventArgs e)
     {
-        long now=Environment.TickCount64;
+        // Hold one snapshot of the independent result queues through a UI tick.
+        // A newly completed exposure after drawing could otherwise be in the
+        // future relative to 'now' or disagree with the pose shown on screen.
         var s=runtime.Session;
+        var f=s?.Face; var p=s?.Pose; var palm=s?.Palm;
+        long now=Environment.TickCount64;
         bool active=(step is 3 or 4) && Running;
-        var pose=LastPose=runtime.Pose(now,choice);
+        var pose=LastPose=runtime.Pose(now,choice,f,p,palm);
         Stage.Set(pose,now*.001,!active);
         if(s==null || step is not (1 or 3 or 4)) return;
         using var frame=s.TakePreview();
@@ -544,7 +551,6 @@ public partial class Setup : Window
             return;
         }
         if (!active) return;
-        var f=s.Face; var p=s.Pose;
         bool face=f!=null && f.Data.Seen && f.Current(now,240);
         bool body=p!=null && p.Data.Seen && p.Current(now,360) &&
             (!face || Motion.Paired(f!.Data,p.Data));
@@ -577,7 +583,7 @@ public partial class Setup : Window
             else info+=$"\n手肘 {elbows} / 2    手腕 {wrists} / 2"+(!complete?"    近景可选手腕跟随":"");
         }
         string timings=$"面部 {f?.Milliseconds:0.0} ms"+(FaceOnly?"":$"　上半身 {p?.Milliseconds:0.0} ms")+
-            (Near?$"　手掌 {s.Palm?.Milliseconds:0.0} ms":"");
+            (Near?$"　手掌 {palm?.Milliseconds:0.0} ms":"");
         if(Near) timings+=$"\n上半身模型　手肘 {elbows} / 2　手腕 {wrists} / 2";
         Tracking.ToolTip=FinalState.ToolTip=timings;
         if(step==3) Tracking.Text=info;
@@ -593,9 +599,10 @@ public partial class Setup : Window
         }
         if (step==4)
         {
-            if(BlinkDetails.IsExpanded) BlinkSignals.Text=face?
+            bool expressions=face && missing==0;
+            if(BlinkDetails.IsExpanded) BlinkSignals.Text=expressions?
                 $"本人　左眼 {f!.Data.BlinkLeft:P0}　右眼 {f.Data.BlinkRight:P0}（原始值）\n"+
-                $"角色　左眼 {pose.RightEye:P0}　右眼 {pose.LeftEye:P0}（闭合幅度）":"请面向镜头";
+                $"角色　左眼 {pose.RightEye:P0}　右眼 {pose.LeftEye:P0}（闭合幅度）":"暂时看不清双眼";
             if(BlinkDetails.IsExpanded)
             {
                 string Timing(string name,Sample? sample,DeviceState state)
@@ -603,13 +610,13 @@ public partial class Setup : Window
                     var rate=sample is { RateHz:>0 } && sample.Current(now,400)?$"{sample.RateHz:0.0} 帧/秒":"测量中";
                     return $"{name}　{state.Actual}　{rate}　{sample?.Milliseconds:0.0} ms";
                 }
-                LaneRates.Text=Timing("面部",s.Face,s.FaceState);
-                if(!FaceOnly) LaneRates.Text+="\n"+Timing("上半身",s.Pose,s.PoseState);
-                if(Near) LaneRates.Text+="\n"+Timing("手掌",s.Palm,s.PalmState);
+                LaneRates.Text=Timing("面部",f,s.FaceState);
+                if(!FaceOnly) LaneRates.Text+="\n"+Timing("上半身",p,s.PoseState);
+                if(Near) LaneRates.Text+="\n"+Timing("手掌",palm,s.PalmState);
             }
             var lips=pose.Lips;
-            MouthState.Text=handOcclusion?"移开手掌后，表情会继续跟随":face?$"口型    张嘴 {pose.Jaw:P0}    圆唇 {lips.Funnel:P0}    噘嘴 {lips.Pucker:P0}\n"+
-                $"拉伸嘴角 {lips.Stretch:P0}    闭唇 {lips.Close:P0}    微笑 {pose.Smile:P0}":"请面向镜头";
+            MouthState.Text=handOcclusion?"移开手掌后，表情会继续跟随":expressions?$"口型    张嘴 {pose.Jaw:P0}    圆唇 {lips.Funnel:P0}    噘嘴 {lips.Pucker:P0}\n"+
+                $"拉伸嘴角 {lips.Stretch:P0}    闭唇 {lips.Close:P0}    微笑 {pose.Smile:P0}":"看清嘴唇后恢复口型";
         }
         if (calibration==null || step!=3) return;
         var result=calibration.Add(f,p,now);

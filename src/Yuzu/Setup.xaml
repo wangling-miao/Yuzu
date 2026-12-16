@@ -146,15 +146,15 @@
             <TextBlock x:Name="LiveGuide" Style="{StaticResource Copy}" Margin="0,3,0,4"/>
             <CheckBox x:Name="FinalMirror" Content="像镜子一样跟随" Click="MirrorChanged"/>
             <TextBlock x:Name="FinalState" Style="{StaticResource Copy}" Margin="0,10,0,4"/>
-            <TextBlock x:Name="MouthState" Style="{StaticResource Copy}" FontSize="13" Margin="0,0,0,8"/>
+            <TextBlock x:Name="MouthState" MinHeight="38" Style="{StaticResource Copy}" FontSize="13" Margin="0,0,0,8"/>
             <WrapPanel Margin="0,0,0,6">
               <Button x:Name="CalibrateBlink" Content="校准闭眼" Click="BeginBlink" Padding="11,5" Margin="0,0,9,0"/>
               <TextBlock x:Name="BlinkInfo" Style="{StaticResource Copy}" FontSize="13" VerticalAlignment="Center" Text="眨眼太浅时试试"/>
             </WrapPanel>
             <Expander x:Name="BlinkDetails" Header="跟踪与眨眼详情" Margin="0,0,0,6">
               <StackPanel>
-                <TextBlock x:Name="BlinkSignals" FontSize="13" Style="{StaticResource Copy}"/>
-                <TextBlock x:Name="LaneRates" FontSize="13" Style="{StaticResource Copy}"/>
+                <TextBlock x:Name="BlinkSignals" MinHeight="38" FontSize="13" Style="{StaticResource Copy}"/>
+                <TextBlock x:Name="LaneRates" MinHeight="56" FontSize="13" Style="{StaticResource Copy}"/>
               </StackPanel>
             </Expander>
             <CheckBox x:Name="AutoStart" Margin="0,4" Content="下次打开 Yuzu 时自动开启摄像头"/>

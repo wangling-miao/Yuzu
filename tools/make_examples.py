@@ -105,7 +105,10 @@ class Model:
         a = {"bufferView":len(self.doc["bufferViews"]),"componentType":kind,"count":len(values),
              "type":next(k for k,v in width.items() if v==dim)}
         if bounds:
-            a.update(min=[min(col) for col in zip(*values)],max=[max(col) for col in zip(*values)])
+            # glTF extrema refer to the stored component precision. Using the
+            # intermediate trigonometry here drifted by an ULP between OSes.
+            columns = list(zip(*struct.iter_unpack(fmt, self.data[start:])))
+            a.update(min=list(map(min,columns)), max=list(map(max,columns)))
         self.doc["bufferViews"].append(view)
         self.doc["accessors"].append(a)
         return len(self.doc["accessors"])-1

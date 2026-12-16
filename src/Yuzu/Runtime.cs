@@ -66,7 +66,9 @@ internal sealed class Runtime : IDisposable
         var prior=Session; Session=null;
         if (prior!=null) await prior.DisposeAsync();
     }
-    public Rig Pose(long time,Preferences prefs) => Filter.At(time,Session?.Face,Session?.Pose,prefs.Zero,prefs.Mirror,prefs.Mode,Session?.Palm);
+    public Rig Pose(long time,Preferences prefs) => Pose(time,prefs,Session?.Face,Session?.Pose,Session?.Palm);
+    public Rig Pose(long time,Preferences prefs,Sample? face,Sample? body,Sample? palm) =>
+        Filter.At(time,face,body,prefs.Zero,prefs.Mirror,prefs.Mode,palm);
     public static string Friendly(Exception e) => e switch
     {
         DllNotFoundException or BadImageFormatException or EntryPointNotFoundException =>
