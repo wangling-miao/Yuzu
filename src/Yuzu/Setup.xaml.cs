@@ -113,11 +113,11 @@ public partial class Setup : Window
 
     void UpdateMessage(string message,string detail="")
     {
+        Feedback.Visibility=string.IsNullOrWhiteSpace(message)?Visibility.Collapsed:Visibility.Visible;
         if(ErrorDetail.Text!=detail) ErrorPanel.IsExpanded=false;
         ErrorDetail.Text=detail;
         ErrorPanel.Visibility=detail.Length>0?Visibility.Visible:Visibility.Collapsed;
         Status.Text=message;
-        Feedback.Visibility=string.IsNullOrWhiteSpace(message)?Visibility.Collapsed:Visibility.Visible;
     }
     void ShowPage(int page)
     {

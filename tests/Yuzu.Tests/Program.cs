@@ -254,6 +254,16 @@ static async Task CheckSession()
     await recovered.OpenAsync("usb-B");
     await recovered.EnableAsync(new(),(_,_)=>new FakeProcessor(false));
     Require(recovered.BothReady && recovered.Problem(100)==null,"manual CPU restart and camera switch");
+    var prefs=new Preferences { Mode=TrackingMode.Raise,Face=Backend.NPU,Pose=Backend.NPU };
+    await recovered.EnableAsync(prefs,(kind,device)=>
+        kind==Pipeline.Palm && device==Backend.CPU?throw new InvalidOperationException("palm unavailable"):new FakeProcessor(false));
+    Require(recovered.BothReady && !recovered.ReadyFor(TrackingMode.Raise) &&
+        recovered.PalmState.Error!.Contains("palm unavailable"),"palm compilation failure cannot claim ready");
+    await recovered.EnableAsync(prefs with {Mode=TrackingMode.Face},(kind,device)=>
+        kind!=Pipeline.Face?throw new InvalidOperationException("unexpected processor"):new FakeProcessor(false));
+    Require(recovered.ReadyFor(TrackingMode.Face) && !recovered.BothReady && recovered.PoseState.Error==null &&
+        recovered.PalmState.Error==null && !recovered.PalmState.Ready,"face only requires no body or palm");
+    Console.WriteLine("PASS independent palm failure and explicit face-only mode");
     foreach (Exception e in new Exception[]{new UnauthorizedAccessException(),new COMException("busy",unchecked((int)0x80070020)),new IOException("no device")})
     {
         var camera=new FakeCamera(e);
@@ -281,6 +291,14 @@ static async Task CheckInstall(string models,string temp)
     var config=new Preferences { Complete=true,CameraId="usb-A",Face=Backend.NPU,StartTracking=false };
     config.Save(file);
     Require(Preferences.Load(file)==config,"success persists");
+    File.WriteAllText(file,"""{"Version":1,"Complete":true,"CameraId":"usb-A","Face":1,"Pose":1,"Mirror":false,"PreviewMirror":true,"Zero":{"BlinkL":0.17,"BlinkR":0.06,"ElbowsCalibrated":false}}""");
+    var old=Preferences.Load(file);
+    Require(old.Usable && !old.Mirror && old.PreviewMirror && old.Face==Backend.NPU && old.Pose==Backend.NPU &&
+        !old.Zero.ElbowsCalibrated && old.Mode==TrackingMode.Full && old.Zero.ClosedL==0,"old profile preserves choices");
+    var updated=old with { Mode=TrackingMode.Raise,Zero=old.Zero with { ClosedL=.64f,ClosedR=.51f } };
+    updated.Save(file);
+    Require(Preferences.Load(file)==updated,"new calibration fields persist");
+    Console.WriteLine("PASS 0.2 settings, old mirror preserved, raised hands and closed-eye settings restart");
     File.WriteAllText(file,"{");
     Require(!Preferences.Load(file).Complete,"broken preferences restart");
     using var http=new HttpClient(new TestTransport(Path.Combine(models,ModelStore.PoseName)));
@@ -295,6 +313,16 @@ static async Task CheckInstall(string models,string temp)
         }
     }
     Require(store.Inspect().Ready,"download retry");
+    var lean=Path.Combine(temp,"just-face");
+    Directory.CreateDirectory(lean);
+    foreach(var name in ModelStore.Face.Files.Keys) File.Copy(Path.Combine(models,name),Path.Combine(lean,name));
+    var optional=new ModelStore(lean,temp,http);
+    Require(optional.Inspect().ReadyFor(TrackingMode.Full) && optional.Inspect().ReadyFor(TrackingMode.Face) &&
+        !optional.Inspect().ReadyFor(TrackingMode.Raise),"missing palm affects near mode alone");
+    using(var source=File.OpenRead(Path.Combine(models,ModelStore.Palm.Files.Keys.Single())))
+        await optional.ImportAsync(ModelStore.Palm,source,null,default);
+    Require(optional.Inspect().ReadyFor(TrackingMode.Raise),"offline repair of optional palm detector");
+    Console.WriteLine("PASS mode-specific dependency checks and verified offline palm repair");
     File.WriteAllText(Path.Combine(temp,ModelStore.PoseName),"tampered");
     Require(!store.Inspect().Ready,"integrity on restart");
     Console.WriteLine("PASS first run, restart, HTTP failure, digest failure, retry, tamper detection");
@@ -308,6 +336,11 @@ if (args is ["--blender",var glb])
 if (args is ["--verify-downloads"])
 {
     await Integration.Downloads();
+    return;
+}
+if (args is [var location,"--soak-near",var seconds])
+{
+    await CloseReplay.Run(location,int.Parse(seconds));
     return;
 }
 if (args is [var folder,"--soak",var duration])

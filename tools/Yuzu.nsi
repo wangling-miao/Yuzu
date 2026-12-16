@@ -230,6 +230,7 @@ Section
   !insertmacro EachFiles Publish
   SetOutPath "$INSTDIR"
   ClearErrors
+  CreateDirectory "$SMPROGRAMS"
   CreateShortcut "${LINK}" "$INSTDIR\Yuzu.exe" "" "$INSTDIR\Yuzu.exe" 0
   WriteRegStr HKCU "${ARP}" "DisplayName" "${PRODUCT}"
   WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
@@ -271,6 +272,7 @@ SectionEnd
 Section "Uninstall"
   SetOutPath "$TEMP"
   !insertmacro EachFiles RemoveFile
+  ClearErrors
   Delete "${LINK}"
   DeleteRegKey HKCU "${ARP}"
   IfErrors removeFailed

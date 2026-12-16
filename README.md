@@ -93,4 +93,4 @@ ctest --test-dir build -V
 LD_LIBRARY_PATH="$PWD/build:$OpenVINO_DIR/../libs" dotnet run -c Release --project tests/Yuzu.Tests -- "$PWD/build/models" "$PWD/build/Characters"
 ```
 
-在相同环境中，可把最后一条命令的两个参数替换为 `--verify-downloads` 来验证官方来源和安装路径，或替换为 `"$PWD/build/models" --soak 600` 进行十分钟连续合成回放。
+在相同环境中，可把最后一条命令的两个参数替换为 `--verify-downloads` 来验证官方来源和安装路径，或替换为 `"$PWD/build/models" --soak 600` 进行十分钟连续合成回放。用 `"$PWD/build/models" --soak-near 600` 可复现近景手掌、姿态和面部三路并发测试，各阶段每 1.5 秒切换一次。

@@ -118,6 +118,7 @@ $archive = Join-Path $build 'Yuzu-win-x64.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($stage,$archive)
 python tools/verify_package.py "$archive"
 Assert-ExitCode
+$entryFailure = $null
 if (!$SkipUiTests) {
     Write-Host '::group::Extract into a fresh Unicode path, launch the real executable and check the UI'
     $unpacked = Join-Path $build '测试 路径'
@@ -160,7 +161,10 @@ if (!$SkipUiTests) {
     }
     Write-Host "Yuzu.exe --self-test exit code $($process.ExitCode)"
     if ($process.ExitCode -ne 0 -or !(Test-Path "$report/smoke.txt") -or !(Select-String 'PASS tray quit' "$report/smoke.txt")) {
-        throw "Packaged UI failed, exit code $($process.ExitCode)"
+        $entryFailure="Packaged UI failed, exit code $($process.ExitCode)"
+        Write-Warning $entryFailure
+        # Run the independent installer checks on the same disposable host.
+        # The final gate below blocks all package artifact uploads on failure.
     }
     Write-Host '::endgroup::'
 }
@@ -186,6 +190,7 @@ if ($hosted -and !$SkipUiTests) {
     }
 }
 Write-Host '::endgroup::'
+if ($entryFailure) { throw $entryFailure }
 $digests = foreach ($file in $setup,$archive) {
     Copy-Item $file "$root/artifacts/" -Force
     (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetFileName($file)

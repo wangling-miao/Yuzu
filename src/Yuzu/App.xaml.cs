@@ -274,6 +274,8 @@ public partial class App : Application
             try { await runtime.OpenAsync(prefs.CameraId,false,exit.Token); }
             catch(Exception e) { throw new InvalidOperationException(CameraErrors.Describe(e),e); }
             await runtime.TrackAsync(prefs,exit.Token);
+            if(prefs.Mode==TrackingMode.Full && !prefs.Zero.ElbowsCalibrated)
+                Notify("双臂还没有校准。请重新运行设置向导，近景可选举手模式。");
         }
         catch(Exception ex)
         {

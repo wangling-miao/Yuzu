@@ -65,7 +65,7 @@
             <TextBlock Style="{StaticResource LabelText}" Text="摄像头与隐私"/>
             <TextBlock Style="{StaticResource Copy}" Text="点“打开摄像头”后才能预览。画面在本机处理，不录制、不上传，也不用麦克风。暂停或退出后会关闭摄像头。"/>
             <TextBlock Style="{StaticResource LabelText}" Text="离线使用"/>
-            <TextBlock Style="{StaticResource Copy}" Text="离线演示无需摄像头。首次跟踪时，按提示下载或导入上半身模型，之后就能离线使用。"/>
+            <TextBlock Style="{StaticResource Copy}" Text="离线演示无需摄像头。只跟踪脸无需下载。首次跟踪手臂时，请按提示下载或导入模型。"/>
             <DockPanel Margin="0,14,0,4">
               <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="13"><Hyperlink Click="Examples">示例与许可</Hyperlink></TextBlock>
               <TextBlock Text="选择角色" FontSize="16" FontWeight="SemiBold"/>

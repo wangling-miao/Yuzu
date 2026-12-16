@@ -141,6 +141,8 @@ public partial class App
         await Task.Delay(160);
         Snapshot((FrameworkElement)w.Content,Path.Combine(output,"dark.png"));
         ThemeMode=System.Windows.ThemeMode.System;
+        await Task.Delay(180);
+        w.UpdateLayout();
 #pragma warning restore WPF0001
         string imported=Path.Combine(runtime.DataPath,"外部 演示.glb");
         File.Copy(Runtime.Bundled("Orbit"),imported);
@@ -153,8 +155,20 @@ public partial class App
         w.PickAvatar=()=>invalid;
         Press(w.ChooseAvatar);
         Check(w.StageCaption.Text=="外部 演示" && w.CurrentError.Contains("保留原角色"),"broken GLB changed selection");
-        Check(w.ErrorPanel.IsVisible && w.ErrorDetail.Text.Length>0 && !w.ErrorPanel.IsExpanded,"import error details");
+        // WPF applies the expander's template after its collapsed parent
+        // becomes visible. Check both the actual actions and the content
+        // after the corresponding layout and dispatcher pass.
+        await Task.Delay(180);
         Page("invalid-role");
+        string errorLayout=$"feedback={w.Feedback.IsVisible}, panel={w.ErrorPanel.Visibility}/{w.ErrorPanel.IsVisible}, "+
+            $"width={w.ErrorPanel.ActualWidth}, expanded={w.ErrorPanel.IsExpanded}, chars={w.ErrorDetail.Text.Length}";
+        Check(w.ErrorPanel.IsVisible && w.ErrorPanel.ActualWidth>0 && w.ErrorDetail.Text.Length>0 &&
+            !w.ErrorPanel.IsExpanded,"import error details "+errorLayout);
+        w.ErrorPanel.IsExpanded=true;
+        await Task.Delay(180);
+        Page("invalid-role-detail");
+        await Until(()=>w.ErrorDetail.IsVisible && w.ErrorDetail.ActualWidth>0,"open import details");
+        w.ErrorPanel.IsExpanded=false;
         w.CharacterBox.SelectedIndex=0;
         Check(w.StageCaption.Text=="Mint" && w.CurrentError.Length==0,"switch to sample");
         Mark("import via wizard with injected file picker, invalid file preserves current GLB, switch back to sample");
@@ -205,6 +219,7 @@ public partial class App
         Check(!w.Fetch.IsEnabled && !w.Offline.IsEnabled,"license gate");
         Page("models");
         w.TrackingChoice.SelectedIndex=(int)TrackingMode.Face;
+        await Task.Delay(160);
         await Until(()=>!w.Busy && w.Next.IsEnabled && !w.Accept.IsVisible && !w.Fetch.IsVisible,"face without external weights");
         Page("face-only-models");
         Press(w.Next);

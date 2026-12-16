@@ -11,7 +11,7 @@ internal static class Gestures
 
     public static void Controlled()
     {
-        var zero=new Neutral(BlinkL:.1533f,BlinkR:.0786f,Lips:new(0,0,0,0,0,0,.51f,.02f));
+        var zero=new Neutral(BlinkL:.15f,BlinkR:.08f,Lips:new(0,0,0,0,0,0,.51f,.02f));
         var f=new Observation { Present=1,Confidence=.9f,Nose=new(320,150,1),
             BlinkLeft=zero.BlinkL,BlinkRight=zero.BlinkR,Lips=zero.Lips };
         var p=new Observation {Present=1,Confidence=.9f,Nose=f.Nose,
