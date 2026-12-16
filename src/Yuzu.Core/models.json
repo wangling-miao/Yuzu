@@ -51,10 +51,10 @@
   },
   "tongue": {
     "url": "urn:yuzu:bundled:tongue-v1",
-    "sha256": "c6f1bfa5d7483a468eb949c9112bce2f05ef80a92565d9c9043de14a46203d0d",
+    "sha256": "31d35d866d2585d35ae4fd98ab2fdbce2c34ffa121ecb75d2179fc845725c247",
     "maxBytes": 1031728,
     "files": {
-      "tongue-v1.onnx": "c6f1bfa5d7483a468eb949c9112bce2f05ef80a92565d9c9043de14a46203d0d"
+      "tongue-v1.onnx": "31d35d866d2585d35ae4fd98ab2fdbce2c34ffa121ecb75d2179fc845725c247"
     }
   }
 }
