@@ -62,6 +62,10 @@ static void CheckMotion()
     Require(paired is {Valid:true},"pair delayed pose with the matching earlier face");
     var frozen=new Sample(f,100,10000);
     Require(!frozen.Current(1100,350),"never revive stale results");
+    Require(DemoMotion.At(-1)==Rig.Neutral && DemoMotion.At(DemoMotion.Duration)==Rig.Neutral,"demo neutral endpoints");
+    Require(DemoMotion.At(1.32f).Right.Upper>80 && DemoMotion.At(1.32f).RightEye>.9 &&
+            DemoMotion.At(4.6f).Lips.Funnel>.7 && DemoMotion.At(5.4f).Lips.Pucker>.7 &&
+            DemoMotion.At(6.2f).Lips.Stretch>.5 && DemoMotion.At(6.9f).Lips.Close>.6,"demo sequence");
     Console.WriteLine("PASS mirrored mapping, angle limits, occlusion, wrong person rejection, calibration, stale input");
 }
 

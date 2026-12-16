@@ -26,6 +26,8 @@ public partial class Setup : Window
     string cameraId="";
     public bool Entered {get;private set;}
     public bool OfflineMode {get;private set;}
+    internal Func<string,string?>? SelectPackage {get;set;}
+    internal Func<string?>? PickAvatar {get;set;}
     internal Rig LastPose {get;private set;}
     internal bool Busy=>preparing;
     internal int CurrentStep=>step;
@@ -92,8 +94,14 @@ public partial class Setup : Window
     }
     void ImportAvatar(object sender,RoutedEventArgs e)
     {
-        var open=new OpenFileDialog {Title="选择有权使用的本地角色",Filter="3D 角色 (*.glb;*.vrm)|*.glb;*.vrm"};
-        if(open.ShowDialog(this)==true) SelectCharacter(open.FileName);
+        string? path;
+        if (PickAvatar!=null) path=PickAvatar();
+        else
+        {
+            var open=new OpenFileDialog {Title="选择有权使用的本地角色",Filter="3D 角色 (*.glb;*.vrm)|*.glb;*.vrm"};
+            path=open.ShowDialog(this)==true?open.FileName:null;
+        }
+        if(path!=null) SelectCharacter(path);
         RefreshButtons();
     }
 
@@ -226,9 +234,15 @@ public partial class Setup : Window
                 if(online) await runtime.Models.DownloadAsync(package,progress,cancel.Token);
                 else
                 {
-                    var dialog=new OpenFileDialog {Title="选择官方文件 "+name,Filter=face?"官方模型|*.task":"官方模型|*.onnx"};
-                    if(dialog.ShowDialog(this)!=true) { UpdateMessage("已取消。");break; }
-                    await using var file=File.OpenRead(dialog.FileName);
+                    string? path;
+                    if (SelectPackage!=null) path=SelectPackage(name);
+                    else
+                    {
+                        var dialog=new OpenFileDialog {Title="选择官方文件 "+name,Filter=face?"官方模型|*.task":"官方模型|*.onnx"};
+                        path=dialog.ShowDialog(this)==true?dialog.FileName:null;
+                    }
+                    if(path==null) { UpdateMessage("已取消。");break; }
+                    await using var file=File.OpenRead(path);
                     await runtime.Models.ImportAsync(package,file,progress,cancel.Token);
                 }
                 UpdateMessage("");

@@ -1,0 +1,16 @@
+hwloc/linux: failed to find sysfs cpu topology directory, aborting linux discovery.
+t=0s offered=1, face=0, body=0, mouth=0, actions=0, lost=0, recovered=0, process MiB=212
+PASS calibrated real face and pose at 1354ms
+t=60s offered=1651, face=1646, body=697, mouth=25, actions=5, lost=5, recovered=5, process MiB=247
+t=120s offered=3288, face=3280, body=1382, mouth=50, actions=10, lost=10, recovered=10, process MiB=247
+t=180s offered=4925, face=4905, body=2085, mouth=75, actions=15, lost=15, recovered=15, process MiB=243
+t=240s offered=6555, face=6498, body=2763, mouth=100, actions=20, lost=20, recovered=20, process MiB=242
+t=300s offered=8161, face=8091, body=3462, mouth=125, actions=25, lost=25, recovered=25, process MiB=243
+t=360s offered=9782, face=9676, body=4114, mouth=150, actions=30, lost=30, recovered=30, process MiB=242
+t=420s offered=11414, face=11291, body=4784, mouth=175, actions=35, lost=35, recovered=35, process MiB=238
+t=480s offered=13027, face=12876, body=5471, mouth=200, actions=40, lost=40, recovered=40, process MiB=238
+t=540s offered=14654, face=14475, body=6168, mouth=225, actions=45, lost=45, recovered=45, process MiB=235
+Face CPU n=16055, 26.8 fps, inference median=13.4 ms p95=37.3 ms
+Pose CPU n=6818, 11.4 fps, inference median=81.3 ms p95=124.3 ms
+duration=600.13s, input=16256, mouth=250/250, action=50/50, neutral=50/50, reacquired=50/50
+PASS actual CPU inference endurance (synthetic input only)

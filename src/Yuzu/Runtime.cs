@@ -5,8 +5,7 @@ namespace Yuzu;
 
 internal sealed class Runtime : IDisposable
 {
-    readonly HttpClient http=new(new HttpClientHandler { UseCookies=false,MaxAutomaticRedirections=6 })
-        { Timeout=Timeout.InfiniteTimeSpan };
+    readonly HttpClient http;
     readonly string settings;
     public string DataPath { get; }
     public ModelStore Models { get; }
@@ -20,8 +19,10 @@ internal sealed class Runtime : IDisposable
     public static string Bundled(string name) => Path.Combine(AppContext.BaseDirectory,"Characters",name+".glb");
     public static string DefaultModel => Bundled("Mint");
     public static string ModelPath(Preferences prefs) => string.IsNullOrEmpty(prefs.AvatarPath)?DefaultModel:prefs.AvatarPath;
-    public Runtime(string? data=null)
+    public Runtime(string? data=null,HttpMessageHandler? transport=null)
     {
+        http=new(transport??new HttpClientHandler {UseCookies=false,MaxAutomaticRedirections=6})
+            {Timeout=Timeout.InfiniteTimeSpan};
         http.DefaultRequestHeaders.UserAgent.ParseAdd("Yuzu-Desktop/0.2");
         DataPath=data??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"YuzuDesktopPet");
         settings=Path.Combine(DataPath,"settings.json");

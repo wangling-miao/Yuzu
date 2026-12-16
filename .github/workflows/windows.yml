@@ -28,7 +28,11 @@ jobs:
           python-version: '3.12'
       - name: Compile, test native and managed pipelines, package and launch
         shell: pwsh
-        run: ./tools/build.ps1
+        env:
+          YUZU_LAUNCH_TEST: ${{ runner.environment }}
+        run: |
+          ./tools/build.ps1
+          if (!(Test-Path artifacts/checks/launch.txt)) { throw "First launch was not verified" }
       - name: Synthetic test evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

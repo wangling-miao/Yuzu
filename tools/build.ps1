@@ -109,6 +109,8 @@ Write-Host '::endgroup::'
 
 $archive = Join-Path $build 'Yuzu-win-x64.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($stage,$archive)
+python tools/verify_package.py "$archive"
+Assert-ExitCode
 if (!$SkipUiTests) {
     Write-Host '::group::Extract into a fresh Unicode path, launch the real executable and check the UI'
     $unpacked = Join-Path $build '测试 路径'
@@ -117,6 +119,32 @@ if (!$SkipUiTests) {
     $info.FileName = Join-Path $unpacked 'Yuzu.exe'
     $info.WorkingDirectory = $unpacked
     $info.UseShellExecute = $false
+    # Launch exactly as a user would, on an isolated GitHub-hosted machine
+    # only. Never reuse a developer profile or click the camera consent button.
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:YUZU_LAUNCH_TEST -eq 'github-hosted') {
+        $settings = Join-Path $env:LOCALAPPDATA 'YuzuDesktopPet/settings.json'
+        if (Test-Path $settings) { throw 'The test runner already has a user profile' }
+        $plain = [Diagnostics.Process]::Start($info)
+        try {
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            do {
+                if ($plain.HasExited) { throw "Early exit on first launch: $($plain.ExitCode)" }
+                Start-Sleep -Milliseconds 150
+                $plain.Refresh()
+            } until (($plain.MainWindowTitle -match 'Yuzu\s+·\s+桌宠设置' -and $plain.Responding) -or $timer.Elapsed.TotalSeconds -ge 30)
+            if ($plain.MainWindowTitle -notmatch 'Yuzu\s+·\s+桌宠设置' -or !$plain.Responding) {
+                throw "No responsive first-run window. Observed: $($plain.MainWindowTitle)"
+            }
+            if (!$plain.CloseMainWindow() -or !$plain.WaitForExit(15000)) { throw 'Closing the wizard failed' }
+            if ($plain.ExitCode -ne 0 -or (Test-Path $settings)) { throw 'Closing before consent saved settings or failed' }
+            'PASS Yuzu.exe, no arguments, responsive setup window, closed before consent, no settings, exit code 0' |
+                Tee-Object "$report/launch.txt"
+        }
+        finally {
+            if (!$plain.HasExited) { $plain.Kill($true) }
+            $plain.Dispose()
+        }
+    }
     foreach ($argument in @('--self-test',$report,$test)) { $info.ArgumentList.Add($argument) }
     $process = [Diagnostics.Process]::Start($info)
     if (!$process.WaitForExit(120000)) { $process.Kill($true); throw 'Yuzu UI self-test timed out' }

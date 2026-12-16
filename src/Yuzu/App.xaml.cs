@@ -12,6 +12,8 @@ public partial class App : Application
     readonly Forms.ContextMenuStrip menu=new();
     readonly Forms.ToolStripMenuItem status=new("摄像头未启动") { Enabled=false };
     readonly Forms.ToolStripMenuItem capture=new("启动摄像头");
+    readonly Forms.ToolStripMenuItem demoItem=new("播放离线演示");
+    long demoStart=-1;
     readonly Forms.ToolStripMenuItem pass=new("鼠标穿透");
     readonly Forms.ToolStripMenuItem pin=new("保持置顶");
     readonly Forms.ToolStripMenuItem leave=new("退出 Yuzu");
@@ -38,7 +40,7 @@ public partial class App : Application
                 Directory.CreateDirectory(reports);
                 testData=Directory.CreateTempSubdirectory("Yuzu-smoke-").FullName;
             }
-            runtime=new Runtime(testData);
+            runtime=new Runtime(testData,testing?new SmokeNetwork():null);
             BuildMenu();
             render.Tick+=OnTick;
             if (testing)
@@ -57,7 +59,7 @@ public partial class App : Application
     }
     async Task StartForUserAsync(bool demo)
     {
-        if(demo) await ShowPetAsync(false);
+        if(demo) { await ShowPetAsync(false); PlayDemo(); }
         else if (runtime.Prefs.Usable)
         {
             await ShowPetAsync(false);
@@ -66,6 +68,12 @@ public partial class App : Application
         else await ConfigureAsync();
     }
 
+    void PlayDemo()
+    {
+        if (runtime.Session!=null || wizard!=null || pet?.IsVisible!=true || switching || exiting) return;
+        demoStart=demoStart<0?Environment.TickCount64:-1;
+        UpdateMenu();
+    }
     void BuildMenu()
     {
         menu.Items.Add(status);
@@ -80,6 +88,8 @@ public partial class App : Application
         examples.DropDownItems.Add(new Forms.ToolStripSeparator());
         examples.DropDownItems.Add("示例与许可…",null,(_,_)=>ExampleInfo.Open((Window?)wizard??pet));
         menu.Items.Add(examples);
+        demoItem.Click+=(_,_)=>PlayDemo();
+        menu.Items.Add(demoItem);
         menu.Items.Add(pin);
         pin.Click+=(_,_)=>{ if(pet==null)return; pet.Topmost=!pet.Topmost; SaveWindow(); };
         menu.Items.Add(pass);
@@ -101,6 +111,9 @@ public partial class App : Application
         status.Text=s==null?"摄像头未启动":s.BothReady?
             $"面部 {s.FaceState.Actual}   ·   上半身 {s.PoseState.Actual}":"正在设置或设备不可用";
         capture.Text=s!=null?"暂停并释放摄像头":"启动摄像头";
+        demoItem.Enabled=active && s==null;
+        demoItem.Text=demoStart<0?"播放离线演示":"停止离线演示";
+        if(demoStart>=0 && s==null) status.Text="离线演示 · 摄像头未启动";
         capture.Enabled=pin.Enabled=pass.Enabled=active;
         pin.Checked=pet?.Topmost==true;
         pass.Checked=pet?.ClickThrough==true;
@@ -170,6 +183,7 @@ public partial class App : Application
         try
         {
             render.Stop();
+            demoStart=-1;
             if (pet!=null) { SetPass(false); pet.Hide(); }
             await runtime.StopAsync();
             if(exiting) return;
@@ -178,7 +192,11 @@ public partial class App : Application
                 wizard=null;
                 if(exiting) return;
                 if(!w.Entered && pet==null) { await QuitAsync();return; }
-                try { await ShowPetAsync(w.Entered && !w.OfflineMode); }
+                try
+                {
+                    await ShowPetAsync(w.Entered && !w.OfflineMode);
+                    if(w.OfflineMode) PlayDemo();
+                }
                 catch(Exception error) { ReportFatal(error); }
             };
             w.Show();
@@ -219,6 +237,7 @@ public partial class App : Application
     async Task ToggleAsync()
     {
         if(switching || exiting || wizard!=null) return;
+        demoStart=-1;
         if(runtime.Session==null && !runtime.Prefs.Usable) { await ConfigureAsync();return; }
         switching=true;
         try
@@ -244,7 +263,10 @@ public partial class App : Application
         if(pet==null || exiting) return;
         long now=Environment.TickCount64;
         var s=runtime.Session;
-        pet.Frame(runtime.Pose(now,runtime.Prefs),now*.001,s==null);
+        if (s!=null || (demoStart>=0 && now-demoStart>=DemoMotion.Duration*1000)) demoStart=-1;
+        bool showcasing=demoStart>=0;
+        var rig=showcasing?DemoMotion.At((now-demoStart)*.001f):runtime.Pose(now,runtime.Prefs);
+        pet.Frame(rig,now*.001,s==null && !showcasing,showcasing);
         if(now-lastMenu<600 || switching) return;
         lastMenu=now;
         UpdateMenu();

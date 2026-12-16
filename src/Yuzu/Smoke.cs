@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Graphics.Imaging;
 using System.Windows.Media.Imaging;
@@ -57,9 +59,11 @@ public partial class App
         }
         Mark("Windows SoftwareBitmap BGRA and Gray8 to camera frame (generated data)");
         int opens=0,releases=0,stimulus=0;
+        string? activeCamera=null;
         bool available=false,occupied=false;
-        runtime.Cameras=()=>Task.FromResult(available ? new[]{new CameraInfo("test","Synthetic • 无物理相机")} : Array.Empty<CameraInfo>());
-        runtime.CameraFactory=()=>new SyntheticCamera(()=>opens++,()=>releases++,occupied,()=>Volatile.Read(ref stimulus));
+        runtime.Cameras=()=>Task.FromResult(available ? new[]{new CameraInfo("one","Synthetic A · 合成输入"),
+            new CameraInfo("two","Synthetic B · 合成输入")} : Array.Empty<CameraInfo>());
+        runtime.CameraFactory=()=>new SyntheticCamera(id=>{activeCamera=id;opens++;},()=>releases++,occupied,()=>Volatile.Read(ref stimulus));
         await StartForUserAsync(false);
         await Until(()=>wizard?.IsLoaded==true,"setup launch");
         var w=wizard!;
@@ -79,6 +83,29 @@ public partial class App
         Snapshot((FrameworkElement)w.Content,Path.Combine(output,"dark.png"));
         ThemeMode=System.Windows.ThemeMode.System;
 #pragma warning restore WPF0001
+        string imported=Path.Combine(runtime.DataPath,"外部 演示.glb");
+        File.Copy(Runtime.Bundled("Orbit"),imported);
+        w.PickAvatar=()=>imported;
+        Press(w.ChooseAvatar);
+        Check(w.StageCaption.Text=="外部 演示" && w.CharacterBox.SelectedIndex==2 && w.CharacterDetail.Text.Contains("圆唇"),
+            "imported GLB from Unicode path");
+        string invalid=Path.Combine(runtime.DataPath,"invalid.glb");
+        File.WriteAllBytes(invalid,[0,0,0,0]);
+        w.PickAvatar=()=>invalid;
+        Press(w.ChooseAvatar);
+        Check(w.StageCaption.Text=="外部 演示" && w.CurrentError.Contains("保留原角色"),"broken GLB changed selection");
+        w.CharacterBox.SelectedIndex=0;
+        Check(w.StageCaption.Text=="Mint" && w.CurrentError.Length==0,"switch to sample");
+        Mark("import via wizard with injected file picker, invalid file preserves current GLB, switch back to sample");
+        Press(w.TryDemo);
+        await Until(()=>pet?.ShowingDemo==true && wizard==null,"first-run offline preview");
+        Check(opens==0 && runtime.Session==null && !runtime.Prefs.Usable && !File.Exists(Path.Combine(runtime.DataPath,"settings.json")),
+            "demo must not complete setup");
+        await ConfigureAsync();
+        await Until(()=>wizard?.IsLoaded==true,"return from offline preview to setup");
+        w=wizard!;
+        Check(w.CurrentStep==0 && opens==0,"offline preview consent was bypassed");
+        Mark("welcome offline demo and return to setup without camera access or completed settings");
         Press(w.Next);
         await Until(()=>!w.Busy && w.CurrentStep==1,"device check");
         Check(!w.Next.IsEnabled && runtime.Session==null,"absent camera should not pass");
@@ -91,13 +118,29 @@ public partial class App
         occupied=false;
         Press(w.Refresh);
         await Until(()=>!w.Busy && w.Next.IsEnabled,"preview: "+w.RuntimeInfo.Text);
-        Check(opens==2 && releases==1,"preview cleanup");
+        Check(opens==2 && releases==1 && activeCamera=="one","preview cleanup");
+        w.CameraBox.SelectedIndex=1;
+        await Until(()=>!w.Busy && w.Next.IsEnabled && activeCamera=="two" && w.Preview.Source!=null,"switch preview");
+        Check(opens==3 && releases==2,"previous camera was not released");
+        Snapshot((FrameworkElement)w.Content,Path.Combine(output,"camera.png"));
+        Mark("switch to second synthetic camera, old stream released before the new preview");
         Press(w.Next);
         await Until(()=>!w.Busy && w.CurrentStep==2,"installer");
         Check(runtime.Session==null && !w.Next.IsEnabled && !w.Accept.IsChecked.GetValueOrDefault(),"no model, no consent");
-        await using(var stream=File.OpenRead(Path.Combine(weights,ModelStore.PoseName)))
-            await runtime.Models.ImportAsync(ModelStore.Pose,stream,null,default);
+        Check(!w.Fetch.IsEnabled && !w.Offline.IsEnabled,"license gate");
         w.Accept.IsChecked=true;
+        w.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Press(w.Fetch);
+        await Until(()=>!w.Busy,"offline network");
+        Check(!w.Next.IsEnabled && w.CurrentError.Contains("下载失败") && w.Fetch.IsEnabled,"HTTP failure and retry");
+        Press(w.Fetch);
+        await Until(()=>!w.Busy,"bad checksum");
+        Check(!w.Next.IsEnabled && w.CurrentError.Contains("SHA-256") && w.Offline.IsEnabled,"digest failure and local repair");
+        Snapshot((FrameworkElement)w.Content,Path.Combine(output,"checksum-error.png"));
+        w.SelectPackage=name=>Path.Combine(weights,name);
+        Press(w.Offline);
+        await Until(()=>!w.Busy && w.Next.IsEnabled,"import verified local model");
+        Mark("license opt-in, simulated HTTP failure, retry, bad SHA rejected, local repair via installer UI");
         Press(w.Previous);
         await Until(()=>w.CurrentStep==1 && !w.Busy && w.Next.IsEnabled,"back");
         Press(w.Next);
@@ -134,6 +177,7 @@ public partial class App
             return w.Calibrated && w.CurrentStep==4;
         }
         await Until(Calibrated,"calibration");
+        await Until(()=>w.FinalState.Text.Contains("CPU") && w.MouthState.Text.Contains("口型信号"),"live device and mouth indicators");
         Snapshot((FrameworkElement)w.Content,Path.Combine(output,"tracking.png"));
         Mark("synthetic camera -> both actual OpenVINO CPU pipelines -> calibration");
         async Task Follow(int pattern,string label,Func<Rig,bool> matches)
@@ -171,7 +215,7 @@ public partial class App
         Check(wizard==null && window.AllowsTransparency && window.Topmost && window.WindowStyle==WindowStyle.None,"overlay flags");
         Check(!window.ShowInTaskbar && tray?.Visible==true,"tray present");
         using(var again=new Runtime(runtime.DataPath))
-            Check(again.Prefs.Usable && !again.Prefs.StartTracking,"persisted restart with camera opt-in off");
+            Check(again.Prefs.Usable && again.Prefs.CameraId=="two" && !again.Prefs.StartTracking,"persisted restart with camera opt-in off");
         Mark("successful settings reload, transparent borderless topmost overlay");
         render.Stop();
         foreach(string name in new[]{"Mint","Orbit"})
@@ -213,20 +257,51 @@ public partial class App
         await StartForUserAsync(false);
         Check(wizard==null && pet?.IsVisible==true && opens==before && runtime.Session==null,
             "restart must honor camera opt-out");
+        await StartForUserAsync(true);
+        await Until(()=>pet!.ShowingDemo,"offline demo label");
+        await Task.Delay(1180);
+        Snapshot((FrameworkElement)window.Content,Path.Combine(output,"offline-demo.png"));
+        Check(opens==before && runtime.Session==null && status.Text is { } label && !label.Contains("CPU"),"demo opened camera or claimed tracking");
+        demoItem.PerformClick();
+        await Until(()=>!pet!.ShowingDemo,"stop offline demo");
+        Mark("offline demo started and stopped without opening camera or claiming a backend");
         await ToggleAsync();
-        Check(runtime.Session?.BothReady==true,"restart after reloading settings");
+        Check(runtime.Session?.BothReady==true && activeCamera=="two","restart after reloading settings");
+        await ToggleAsync();
+        runtime.Save(runtime.Prefs with { StartTracking=true });
+        previousRuntime=runtime;
+        runtime=new Runtime(previousRuntime.DataPath) {
+            Cameras=previousRuntime.Cameras,CameraFactory=previousRuntime.CameraFactory };
+        previousRuntime.Dispose();
+        before=opens;
+        await StartForUserAsync(false);
+        Check(wizard==null && opens==before+1 && activeCamera=="two" && runtime.Session?.BothReady==true,"explicit camera opt-in ignored");
+        Mark("opt-in restart opened only the selected synthetic device");
         Mark("settings restart through standard startup, wizard skipped, opt-out respected");
         leave.PerformClick();
         await Until(()=>releases==opens,"quit release");
     }
 
-    sealed class SyntheticCamera(Action started,Action released,bool busy,Func<int> stimulus):ICamera
+    // This handler is used exclusively by --self-test. It never opens a socket.
+    sealed class SmokeNetwork : HttpMessageHandler
+    {
+        int requests;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
+        {
+            if(request.Method!=HttpMethod.Get || request.RequestUri!=ModelStore.Pose.Url || request.Content!=null)
+                throw new InvalidOperationException("unexpected download request");
+            return Task.FromResult(new HttpResponseMessage(++requests==1?HttpStatusCode.BadGateway:HttpStatusCode.OK) {
+                RequestMessage=request, Content=new ByteArrayContent(new byte[]{1,2,3}) });
+        }
+    }
+
+    sealed class SyntheticCamera(Action<string> started,Action released,bool busy,Func<int> stimulus):ICamera
     {
         CancellationTokenSource? stop;
         Task? work;
         public Task OpenAsync(string id,Action<VideoFrame> frame,Action<Exception> fault,CancellationToken token)
         {
-            started();
+            started(id);
             if (busy) throw new System.Runtime.InteropServices.COMException("busy",unchecked((int)0x80070020));
             stop=CancellationTokenSource.CreateLinkedTokenSource(token);
             // All frames are generated and borrowed on this private test loop.

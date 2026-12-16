@@ -72,7 +72,7 @@
             </DockPanel>
             <WrapPanel>
               <ComboBox x:Name="CharacterBox" Width="186" Margin="0,4,8,4" SelectionChanged="CharacterChanged" AutomationProperties.Name="角色"/>
-              <Button Click="ImportAvatar" Margin="0,4" Padding="12,6" Content="导入 GLB / VRM…"/>
+              <Button x:Name="ChooseAvatar" Click="ImportAvatar" Margin="0,4" Padding="12,6" Content="导入 GLB / VRM…"/>
             </WrapPanel>
             <TextBlock x:Name="CharacterDetail" Style="{StaticResource Copy}" FontSize="12" Margin="0,6,0,0"/>
           </StackPanel>
@@ -151,7 +151,7 @@
     <DockPanel Grid.Row="4" Margin="0,19,0,0">
       <Button x:Name="Next" DockPanel.Dock="Right" Style="{StaticResource ActionButton}" Click="GoNext" IsDefault="True"/>
       <Button x:Name="Previous" DockPanel.Dock="Right" Click="Back" Content="上一步" Margin="0,0,10,0" Padding="15,7"/>
-      <Button x:Name="TryDemo" Click="Demo" Padding="13,7" HorizontalAlignment="Left" Content="仅体验角色 · 不使用摄像头"/>
+      <Button x:Name="TryDemo" Click="Demo" Padding="13,7" HorizontalAlignment="Left" Content="离线演示 · 不开摄像头" ToolTip="播放 8 秒的挥手、眨眼及口型示例，不启用跟踪"/>
     </DockPanel>
   </Grid>
   </Border>

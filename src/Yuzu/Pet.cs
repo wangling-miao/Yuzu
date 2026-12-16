@@ -15,6 +15,14 @@ internal sealed class Pet : Window
     static extern nint SetStyle(nint hwnd,int index,nint style);
     readonly Scene scene=new();
     public Scene Stage=>scene;
+    readonly Border demoBadge=new() {
+        Background=new SolidColorBrush(Color.FromArgb(226,14,72,69)),
+        CornerRadius=new CornerRadius(7), Padding=new Thickness(7,3,7,3),Margin=new Thickness(3),
+        HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Bottom,
+        IsHitTestVisible=false,Visibility=Visibility.Collapsed,
+        Child=new TextBlock {Text="离线演示",Foreground=Brushes.White,FontSize=11}
+    };
+    public bool ShowingDemo => demoBadge.Visibility==Visibility.Visible;
     public Action? Menu;
     public Action? Settings;
     public Action? RequestExit;
@@ -41,7 +49,7 @@ internal sealed class Pet : Window
         ShowInTaskbar=false;
         ShowActivated=false;
         WindowStartupLocation=WindowStartupLocation.Manual;
-        Content=new Border { Background=Brushes.Transparent,Child=scene };
+        Content=new Grid { Background=Brushes.Transparent,Children={scene,demoBadge} };
         Resize(prefs.Size,false);
         if (prefs.Left is { } x && prefs.Top is { } y &&
             new Rect(SystemParameters.VirtualScreenLeft,SystemParameters.VirtualScreenTop,
@@ -68,10 +76,14 @@ internal sealed class Pet : Window
     public void Dock()
     {
         var work=SystemParameters.WorkArea;
-        Left=work.Right-Width+Math.Min(26*Zoom,Width*.1);
+        Left=work.Right-Width;
         Top=work.Bottom-Height;
         Moved?.Invoke();
     }
     public void LoadCharacter(Avatar model) => scene.Replace(new ModelView(model));
-    public void Frame(Rig pose,double t,bool idle)=>scene.Set(pose,t,idle);
+    public void Frame(Rig pose,double t,bool idle,bool demo=false)
+    {
+        demoBadge.Visibility=demo?Visibility.Visible:Visibility.Collapsed;
+        scene.Set(pose,t,idle);
+    }
 }

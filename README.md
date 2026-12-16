@@ -6,7 +6,7 @@
 
 1. 登录有权访问本仓库的 GitHub 账号，打开 [Windows 构建记录](https://github.com/wangling-miao/anime-desktop-pet/actions/workflows/windows.yml)，选一次绿色的成功构建。在 Artifacts 中下载 **Yuzu-win-x64.zip**。另一个 verification 文件仅供查看合成测试记录。
 2. 将整个 ZIP 解压到新的本地目录，保留 DLL、models、Characters 等目录，双击 **Yuzu.exe**。程序未签名，不要求管理员权限。请核对构建来源、制品摘要及压缩包里的 SHA256SUMS.txt。不要关闭系统安全防护。
-3. 首次启动可先选两个内置原创测试角色之一，或导入自己有权使用的 GLB / VRM 1.0。点“仅体验角色”不会启动摄像头或下载模型。也可运行 `Yuzu.exe --demo` 离线体验。
+3. 首次启动可先选两个内置原创测试角色之一，或导入自己有权使用的 GLB / VRM 1.0。点“离线演示”可播放 8 秒的挥手、眨眼、转头和口型预览。屏幕会标明演示状态，不会启动摄像头或下载模型。也可运行 `Yuzu.exe --demo` 离线体验。
 4. 点“同意并检测”后选择普通彩色摄像头。确认看到本机预览。只在授权后访问视频设备，不申请麦克风。
 5. 向导会检查架构、.NET、OpenVINO、CPU、显示适配器和 NPU。面部与上半身的模型都通过校验才能开始。默认使用 CPU，建议首次保持 30 / 15 帧上限。
 6. 阅读模型许可并确认。首次使用上半身跟踪需要从 [Ultralytics 官方地址](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11n-pose.onnx) 下载约 11.9 MB 的 YOLO11n-Pose，或在向导中导入相同文件。若面部模型损坏，向导也可从 [Google 官方地址](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) 修复。只获取缺失或校验不符的文件。详见[许可和使用限制](THIRD_PARTY.md)。
@@ -22,6 +22,7 @@
 | 找回角色 | 双击托盘图标，解除穿透并停靠到主屏工作区右下角 |
 | 暂停或恢复 | 托盘菜单点“暂停并释放摄像头”或“启动摄像头” |
 | 更换设备、重新校准 | 托盘中选择“重新运行设置向导” |
+| 不开摄像头试动作 | 停止跟踪后右键点“播放离线演示”。用同一段预设动作核对不同角色 |
 | 切换角色 | 右键菜单选择示例或“导入本地角色”。有问题的文件不会替换当前角色 |
 | 完全退出 | 托盘菜单点“退出 Yuzu”，释放摄像头、推理请求及托盘图标 |
 
@@ -57,7 +58,9 @@ Windows 构建需要 PowerShell 7、VS 2022 / 2026 的 x64 C++ 工具、CMake（
 
 私有 Actions 使用标准 Windows runner。可在 [工作流页面](https://github.com/wangling-miao/anime-desktop-pet/actions/workflows/windows.yml)手动触发，或在 main 提交信息中包含 `[windows]`。运行前请确认账户剩余包含额度。每次最多 15 分钟，制品保留 7 天，不创建公开 Release。
 
-构建包含两层检查。原生与托管测试分别验证协议、真实 CPU 推理、坐标、人物左右、失踪归位、设备故障及下载校验。随后将 ZIP 解压到独立路径，以打包后的 `Yuzu.exe --self-test` 注入程序化合成视频，验证向导、渲染和托盘退出。测试模式使用临时数据目录和合成相机，不能用来证明真实摄像头或 NPU 已验收。详见[验收记录与真机检查表](docs/VERIFICATION.md)。
+构建会直接检查生成的 ZIP。也可从同一提交的源码目录执行 `python tools/verify_package.py Yuzu-win-x64.zip --sha256 <GitHub 给出的摘要>`，使用 Python 3.12 即可。检查项目包括每个文件的摘要、x64 标头、运行库、模型清单、限定的两个角色及其口型、来源与授权。应用运行时不需要 Python。
+
+原生与托管测试分别验证协议、真实 CPU 推理、坐标、人物左右、失踪归位、设备故障及下载校验。随后将 ZIP 解压到独立路径。GitHub 官方 Windows runner 会先不加参数启动程序，核对向导窗口能响应，关闭后无设置残留并正常退出。接着以打包后的 `Yuzu.exe --self-test` 注入程序化合成视频，验证向导、渲染和托盘退出。测试模式使用临时数据目录和合成相机，不能用来证明真实摄像头或 NPU 已验收。详见[验收记录与真机检查表](docs/VERIFICATION.md)。
 
 ## 核心复现
 
