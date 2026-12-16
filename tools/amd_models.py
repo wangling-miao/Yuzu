@@ -7,7 +7,11 @@ TFLite files still drive CPU / Intel. ONNX conversion proves no hardware support
 import argparse
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
+
+# Keep the build-only Python runtime offline, including local rebuilds.
+os.environ["OPENVINO_TELEMETRY_OPTOUT"] = "1"
 
 import numpy as np
 import onnx

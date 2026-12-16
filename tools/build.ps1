@@ -13,6 +13,7 @@ $version = ([xml](Get-Content 'Directory.Build.props' -Raw)).Project.PropertyGro
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Unexpected installer version' }
 $hosted = $env:GITHUB_ACTIONS -eq 'true' -and $env:YUZU_LAUNCH_TEST -eq 'github-hosted'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+$env:OPENVINO_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 $build = Join-Path $root ('build/windows-' + [guid]::NewGuid().ToString('N').Substring(0,8))
 $stage = Join-Path $build 'Yuzu'
