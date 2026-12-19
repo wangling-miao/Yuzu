@@ -123,14 +123,19 @@ public sealed class ModelStore(string bundle, string cache, HttpClient http)
         if(response.Content.Headers.ContentLength>package.MaxBytes)
             throw new InvalidDataException("下载大小超出预期。");
         await using var data=await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
-        await ImportAsync(package,data,progress,limit.Token).ConfigureAwait(false);
+        await InstallAsync(package,data,progress,limit.Token,download:true).ConfigureAwait(false);
+    }
+
+    public async Task ImportAsync(Package package,Stream data,IProgress<double>? progress,CancellationToken token)
+    {
+        CheckPackage(package);
+        await InstallAsync(package,data,progress,token,download:false).ConfigureAwait(false);
     }
 
     // Stream to a private staging directory. A cancelled 84 MB download cannot
     // displace a working model or require an equally large managed allocation.
-    public async Task ImportAsync(Package package,Stream data,IProgress<double>? progress,CancellationToken token)
+    async Task InstallAsync(Package package,Stream data,IProgress<double>? progress,CancellationToken token,bool download)
     {
-        CheckPackage(package);
         token.ThrowIfCancellationRequested();
         Directory.CreateDirectory(cache);
         string stage=Path.Combine(cache,Guid.NewGuid().ToString("N"));
@@ -143,11 +148,20 @@ public sealed class ModelStore(string bundle, string cache, HttpClient http)
             await using(var output=new FileStream(raw,FileMode.CreateNew,FileAccess.Write,FileShare.None,
                                                   65536,FileOptions.Asynchronous|FileOptions.SequentialScan))
             {
-                int n;
                 long size=0,last=0;
                 byte[] chunk=new byte[65536];
-                while((n=await data.ReadAsync(chunk,token).ConfigureAwait(false))!=0)
+                while(true)
                 {
+                    // ResponseHeadersRead can surface a disconnect here, after a successful GET.
+                    // Only the source read is network I/O. Staging writes must keep their file errors.
+                    int n;
+                    try { n=await data.ReadAsync(chunk,token).ConfigureAwait(false); }
+                    catch(IOException ex) when(download)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        throw new HttpRequestException("模型下载中断。",ex);
+                    }
+                    if(n==0) break;
                     size+=n;
                     if(size>package.MaxBytes) throw new InvalidDataException("文件大于官方模型。");
                     hash.AppendData(chunk,0,n);

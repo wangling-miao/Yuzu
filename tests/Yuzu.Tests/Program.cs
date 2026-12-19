@@ -480,6 +480,11 @@ if(args is ["--pose-assay",var poseDirectory,var variant,var poseDevice])
     PoseAssay.Run(poseDirectory,variant,poseDevice);
     return;
 }
+if(args is ["--recovery"] or ["--recovery",_])
+{
+    await RecoveryTests.Run(args.Length==2?args[1]:null);
+    return;
+}
 if(args is ["--updates"])
 {
     await ReleaseTests.Run();
@@ -521,6 +526,7 @@ try
     await ReleaseTests.Run();
     await DeviceTests.Run();
     await RecalibrationTests.Run();
+    await RecoveryTests.Run(args[0]);
     await CheckSession(args[0]);
     await CheckInstall(args[0],tmp);
     CheckCpu(args[0],args[1]);
@@ -551,9 +557,11 @@ sealed class FakeCamera(Exception? error=null) : ICamera
 {
     Action<VideoFrame>? callback;
     Action<Exception>? fault;
+    public List<string> Opened { get; }=[];
     public int Released {get;private set;}
     public Task OpenAsync(string id,Action<VideoFrame> frame,Action<Exception> fail,CancellationToken token)
     {
+        Opened.Add(id);
         if (error!=null) throw error;
         callback=frame;fault=fail;Send(0);return Task.CompletedTask;
     }
